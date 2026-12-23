@@ -77,14 +77,22 @@ page.text_block("The report contains searchable text and embedded fonts. " \
 ```
 
 Available alignment values are `:left`, `:center`, `:right`, and `:justify`.
-Justification adjusts character tracking on all but the final line of the
-block. Width calculations use glyph advances, so keep custom
-tracking small when wrapping.
+Justification adjusts character tracking on all but the final line of each
+paragraph. Wrapping and alignment include custom tracking.
 
 Wrapping prefers whitespace and splits oversized tokens at grapheme
 boundaries. It does not hyphenate words, apply Japanese line-breaking rules,
 shape scripts, or paginate. A grapheme wider than the block can overflow it.
-`text_block` returns the page, without reporting the block's height.
+`text_block` returns the page, without reporting the block's height. To size
+a block before placing it, count the lines `Font#wrap` returns for the same
+text, size, width, and tracking:
+
+```ruby
+text = "The report contains searchable text and embedded fonts."
+height = font.wrap(text, size: 12, width: 400).length * 18
+page.rect(40, 660 + 18 - height, 416, height + 8).fill([0.95, 0.95, 0.95])
+page.text_block(text, x: 48, y: 660, width: 400, font: font, size: 12, line_height: 18)
+```
 
 ## Supply shaped glyphs
 

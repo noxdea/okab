@@ -48,7 +48,7 @@ Each image is limited to 50 million pixels (`width * height`).
 - Create at least one page before calling `render` or `write`.
 - Page dimensions and font sizes must be positive and finite.
 - Colors are RGB triples with finite components in the range `0..1`.
-- Text blocks wrap within a width but do not create pages, enforce margins, or return a measured height.
+- Text blocks wrap within a width but do not create pages or enforce margins. Use `Font#wrap` to measure a block's height.
 - Content outside the page or a clip may be invisible. Okab does not warn about overflow.
 - Documents and input image/font data are held in memory; rendering returns the complete PDF as a string.
 - Deterministic output depends on identical source bytes, metadata, and operation order. It is not a guarantee across different library versions.

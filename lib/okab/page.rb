@@ -73,15 +73,16 @@ module Okab
       raise ArgumentError, "text block dimensions must be positive" unless width.positive? && size.positive? && line_height.positive?
       raise ArgumentError, "align must be left, center, right, or justify" unless %i[left center right justify].include?(align)
       face = font.is_a?(EmbeddedFont) ? font.font : normalize_font(font)
-      lines = wrap_lines(string, face, size, width)
-      lines.each_with_index do |line, index|
-        line_width = face.measure(line, size: size)
+      tracking = finite(tracking, "tracking")
+      face.wrap_lines(string, size: size, width: width, tracking: tracking).each_with_index do |(line, last), index|
+        gaps = [face.face.glyph_ids(line).length - 1, 0].max
+        line_width = face.measure(line, size: size) + tracking * gaps
         offset = case align
         when :center then (width - line_width) / 2.0
         when :right then width - line_width
         else 0
         end
-        extra = align == :justify && index < lines.length - 1 ? (width - line_width) / [line.length, 1].max : 0
+        extra = align == :justify && !last && gaps.positive? ? (width - line_width) / gaps : 0
         text(line, x: x + offset, y: y - index * line_height, font: face, size: size,
           color: color, tracking: tracking + extra)
       end
@@ -137,46 +138,19 @@ module Okab
       raise ArgumentError, "clip requires a block" unless block_given?
       raise ArgumentError, "clip path must not be empty" unless path.is_a?(Path) && !path.commands.empty?
       raise ArgumentError, "clip rule must be nonzero or evenodd" unless %i[nonzero evenodd].include?(rule)
-      start = @operations.length
-      @operations << [:raw, "q\n#{path.commands.join("\n")}\n#{rule == :evenodd ? 'W*' : 'W'} n"]
-      begin
-        yield self
-      rescue StandardError
-        @operations.slice!(start..)
-        raise
-      end
-      @operations << [:raw, "Q"]
-      self
+      scoped("#{path.commands.join("\n")}\n#{rule == :evenodd ? 'W*' : 'W'} n") { yield self }
     end
 
     def transform(a, b, c, d, e, f)
       raise ArgumentError, "transform requires a block" unless block_given?
       values = [a, b, c, d, e, f].map { |value| finite(value, 'transform') }
-      start = @operations.length
-      @operations << [:raw, "q\n#{values.map { |value| PDF::Encoding.number(value) }.join(' ')} cm"]
-      begin
-        yield self
-      rescue StandardError
-        @operations.slice!(start..)
-        raise
-      end
-      @operations << [:raw, "Q"]
-      self
+      scoped("#{values.map { |value| PDF::Encoding.number(value) }.join(' ')} cm") { yield self }
     end
 
     def opacity(value)
       raise ArgumentError, "opacity requires a block" unless block_given?
       name = @document.opacity_name(value)
-      start = @operations.length
-      @operations << [:raw, "q\n/#{name} gs"]
-      begin
-        yield self
-      rescue StandardError
-        @operations.slice!(start..)
-        raise
-      end
-      @operations << [:raw, "Q"]
-      self
+      scoped("/#{name} gs") { yield self }
     end
 
     def image(data, x:, y:, width:, height:, format: :auto)
@@ -234,6 +208,25 @@ module Okab
       self
     end
 
+    # Page#clip stays open until its scope ends, so its restores must come
+    # before the one that ends the scope.
+    def scoped(state)
+      start, outer_clips = @operations.length, @open_clips
+      @open_clips = 0
+      raw("q\n#{state}")
+      begin
+        yield
+      rescue StandardError
+        @operations.slice!(start..)
+        raise
+      else
+        (@open_clips + 1).times { raw("Q") }
+      ensure
+        @open_clips = outer_clips
+      end
+      self
+    end
+
     def validate_text(string)
       raise ArgumentError, "text must be valid UTF-8" unless string.is_a?(String) && string.encoding == Encoding::UTF_8 && string.valid_encoding?
     end
@@ -273,31 +266,6 @@ module Okab
       return font if font.is_a?(Font)
       return Font.new(font) if font.is_a?(Alhena::Font)
       raise ArgumentError, "font must be an Okab::Font or Alhena::Font"
-    end
-
-    def wrap_lines(string, font, size, width)
-      string.split("\n", -1).flat_map do |paragraph|
-        tokens = paragraph.split(/(?<=\s)/)
-        lines, line = [], +""
-        tokens.each do |token|
-          if !line.empty? && font.measure(line + token, size: size) > width
-            lines << line.rstrip
-            line = +""
-          end
-          if font.measure(token, size: size) > width
-            token.grapheme_clusters.each do |cluster|
-              lines << line if !line.empty? && font.measure(line + cluster, size: size) > width
-              line = +"" if !line.empty? && font.measure(line + cluster, size: size) > width
-              line << cluster
-            end
-          else
-            line << token
-          end
-        end
-        lines << line.rstrip unless line.empty?
-        lines << "" if paragraph.empty? && lines.empty?
-        lines
-      end
     end
   end
 end

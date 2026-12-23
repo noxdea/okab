@@ -19,7 +19,68 @@ module Okab
       raise ArgumentError, "text must be valid UTF-8" unless text.is_a?(String) && text.encoding == Encoding::UTF_8 && text.valid_encoding?
       raise ArgumentError, "size must be finite and positive" unless size.is_a?(Numeric) && size.finite? && size.positive?
 
-      @face.glyph_ids(text).sum { |glyph| @face.advance_width(glyph) } * size.to_f / @face.units_per_em
+      advance_units(text) * size.to_f / @face.units_per_em
+    end
+
+    # The lines Page#text_block draws, for sizing a block before placing it.
+    def wrap(text, size:, width:, tracking: 0)
+      raise ArgumentError, "text must be valid UTF-8" unless text.is_a?(String) && text.encoding == Encoding::UTF_8 && text.valid_encoding?
+      raise ArgumentError, "size and width must be finite and positive" unless [size, width].all? { |value| value.is_a?(Numeric) && value.real? && value.finite? && value.positive? }
+      raise ArgumentError, "tracking must be finite" unless tracking.is_a?(Numeric) && tracking.real? && tracking.finite?
+
+      wrap_lines(text, size: size, width: width, tracking: tracking).map(&:first)
+    end
+
+    # Pairs each line with whether it ends its paragraph.
+    def wrap_lines(text, size:, width:, tracking: 0)
+      fits = ->(units, glyphs) { units * size.to_f / @face.units_per_em + tracking * [glyphs - 1, 0].max <= width }
+      text.split("\n", -1).flat_map do |paragraph|
+        lines = wrap_paragraph(paragraph, fits)
+        lines.each_with_index.map { |line, index| [line, index == lines.length - 1] }
+      end
+    end
+
+    private
+
+    def advance_units(text) = extent(text).first
+
+    # Total advance in font units and number of glyphs.
+    def extent(text)
+      glyphs = @face.glyph_ids(text)
+      [glyphs.sum { |glyph| @face.advance_width(glyph) }, glyphs.length]
+    end
+
+    def wrap_paragraph(paragraph, fits)
+      lines, line, units, glyphs = [], +"", 0, 0
+      append = lambda do |text, extent|
+        line << text
+        units += extent[0]
+        glyphs += extent[1]
+      end
+      break_before = lambda do |extent|
+        next if line.empty? || fits.call(units + extent[0], glyphs + extent[1])
+        lines << line.rstrip
+        line, units, glyphs = +"", 0, 0
+      end
+      paragraph.split(/(?<=\s)/).each do |token|
+        # Whitespace may hang past the edge; it is stripped from the line.
+        word = token.rstrip
+        space = token.delete_prefix(word)
+        word_extent = extent(word)
+        break_before.call(word_extent) unless word.empty?
+        if fits.call(*word_extent)
+          append.call(word, word_extent)
+        else
+          word.each_grapheme_cluster do |cluster|
+            cluster_extent = extent(cluster)
+            break_before.call(cluster_extent)
+            append.call(cluster, cluster_extent)
+          end
+        end
+        append.call(space, extent(space)) unless space.empty?
+      end
+      lines << line.rstrip unless line.empty? && !paragraph.empty?
+      lines
     end
   end
 

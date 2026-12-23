@@ -64,6 +64,8 @@ module Okab
     def self.embed: (Document document, Font | Alhena::Font font, ?subset: bool) -> EmbeddedFont
     def initialize: (Alhena::Font face) -> void
     def measure: (String text, size: Numeric) -> Float
+    def wrap: (String text, size: Numeric, width: Numeric, ?tracking: Numeric) -> Array[String]
+    def wrap_lines: (String text, size: Numeric, width: Numeric, ?tracking: Numeric) -> Array[[String, bool]]
   end
 
   class EmbeddedFont

@@ -80,6 +80,54 @@ RSpec.describe Okab do
     expect(pdf).to include("0.42 w".b)
   end
 
+  context "when laying out text" do
+    let(:font) { Okab::Font.load(File.expand_path("fixtures/SourceSans3-Regular.otf", __dir__)) }
+    let(:page) { Okab::Document.new.page(width: 300, height: 300) }
+
+    def runs(page)
+      page.operations.map do |_, x, _, embedded, encoded, size, _, tracking|
+        text = encoded.unpack("n*").map { |cid| embedded.characters.fetch(cid).first }.join
+        [text, x, x + embedded.measure(text, size: size) + tracking * (text.length - 1)]
+      end
+    end
+
+    it "does not count the space after a word against the line width" do
+      width = font.measure("aaa bbb", size: 10) + 0.01
+      page.text_block("aaa bbb ccc", x: 0, y: 90, width: width, font: font, size: 10, line_height: 12)
+      expect(runs(page).map(&:first)).to eq(["aaa bbb", "ccc"])
+      expect(font.wrap("aaa bbb ccc\r\n\n  d", size: 10, width: width)).to eq(["aaa bbb", "ccc", "", "  d"])
+    end
+
+    it "justifies to the edge except at the end of a paragraph" do
+      page.text_block("aaa bbb ccc ddd eee fff\nend", x: 5, y: 90, width: 60, font: font, size: 10,
+        line_height: 12, align: :justify)
+      expect(runs(page).map(&:first)).to eq(["aaa bbb ccc", "ddd eee fff", "end"])
+      expect(runs(page).map(&:last)).to match([be_within(0.001).of(65), be < 60, be < 40])
+    end
+
+    it "includes tracking when wrapping and aligning" do
+      page.text_block("tracked words that wrap", x: 0, y: 90, width: 80, font: font, size: 10,
+        line_height: 12, align: :right, tracking: 3)
+      expect(runs(page).length).to be > 2
+      expect(runs(page).map(&:last)).to all(be_within(0.001).of(80))
+    end
+
+    it "rejects invalid wrapping dimensions" do
+      expect { font.wrap("a", size: 10, width: 0) }.to raise_error(ArgumentError, /width/)
+      expect { font.wrap("a", size: 10, width: 10, tracking: Float::NAN) }.to raise_error(ArgumentError, /tracking/)
+      expect { font.wrap("a".b.force_encoding("Shift_JIS"), size: 10, width: 10) }.to raise_error(ArgumentError, /UTF-8/)
+    end
+  end
+
+  it "restores a clip inside the block that opened it" do
+    page = Okab::Document.new.page(width: 100, height: 100)
+    page.transform(1, 0, 0, 1, 50, 50) { page.clip { |path| path.rect(0, 0, 10, 10) } }
+    page.clip { |path| path.rect(0, 0, 50, 50) }
+    page.rect(0, 0, 20, 20).fill([1, 0, 0])
+    states = page.content(fonts: {}).lines.map(&:chomp).select { |line| ["q", "Q", "f"].include?(line) }
+    expect(states).to eq(%w[q q Q Q q f Q])
+  end
+
   it "decodes PNG color and alpha data and rejects corrupt chunks" do
     png = png_image(1, 1, 6, [0, 255, 10, 20, 128].pack("C*"))
     image = Okab::Image.decode(png)
