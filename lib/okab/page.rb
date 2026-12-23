@@ -154,7 +154,7 @@ module Okab
     end
 
     def image(data, x:, y:, width:, height:, format: :auto)
-      image = data.is_a?(Image) ? data : Image.decode(data, format: format)
+      image = data.is_a?(Image) ? data : @document.decode_image(data, format: format)
       name = @document.register_image(image)
       @operations << [:image, name, finite(x, "x"), finite(y, "y"), finite(width, "width"), finite(height, "height")]
       self

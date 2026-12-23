@@ -128,6 +128,46 @@ RSpec.describe Okab do
     expect(states).to eq(%w[q q Q Q q f Q])
   end
 
+  it "links nested outlines at any depth" do
+    document = Okab::Document.new
+    pages = Array.new(2) { document.page(width: 10, height: 10) }
+    [0, 1, 2, 1, 0].each_with_index { |level, index| document.outline("n#{index}", page: pages[index % 2], level: level) }
+    pdf = document.render
+    root = pdf[/\/Outlines (\d+) 0 R/, 1].to_i
+    object = ->(reference) { pdf[/^#{reference} 0 obj\n(.*?)\nendobj/m, 1] }
+    expect(object.call(root)).to eq("<< /Type /Outlines /First #{root + 1} 0 R /Last #{root + 5} 0 R /Count 5 >>")
+    expect(object.call(root + 1)).to include("/Next #{root + 5} 0 R /First #{root + 2} 0 R /Last #{root + 4} 0 R /Count 3")
+    expect(object.call(root + 4)).to include("/Parent #{root + 1} 0 R", "/Prev #{root + 2} 0 R")
+
+    deep = Okab::Document.new
+    page = deep.page(width: 10, height: 10)
+    20_000.times { |level| deep.outline("deep", page: page, level: level) }
+    expect(deep.render).to include("/Count 20000".b)
+  end
+
+  it "deflates fonts always and page content on request" do
+    render = lambda do |**options|
+      document = Okab::Document.new(**options)
+      font = Okab::Font.load(File.expand_path("fixtures/SourceSans3-Regular.otf", __dir__))
+      document.page(width: 200, height: 100) { |page| 40.times { |y| page.text("Compressible", x: 10, y: y, font: font, size: 12) } }
+      document.render
+    end
+    plain, compressed = render.call, render.call(compress: true)
+    expect(plain).to include(" Tj ET".b)
+    expect(plain).not_to include("begincmap".b)
+    expect(compressed).not_to include(" Tj ET".b)
+    expect(compressed.bytesize).to be < plain.bytesize - 3_000
+    streams = compressed.scan(/\/Filter \/FlateDecode[^\n]*\nstream\n(.*?)\nendstream/mn).map { |data,| Zlib::Inflate.inflate(data) }
+    expect(streams).to include(a_string_including(" Tj ET"), a_string_including("begincmap"))
+  end
+
+  it "embeds an image once when the same bytes are placed repeatedly" do
+    png = png_image(1, 1, 2, [0, 20, 30, 40].pack("C*"))
+    document = Okab::Document.new
+    3.times { document.page(width: 10, height: 10) { |page| page.image(png.dup, x: 0, y: 0, width: 5, height: 5) } }
+    expect(document.render.scan("/Subtype /Image".b).length).to eq(1)
+  end
+
   it "decodes PNG color and alpha data and rejects corrupt chunks" do
     png = png_image(1, 1, 6, [0, 255, 10, 20, 128].pack("C*"))
     image = Okab::Image.decode(png)

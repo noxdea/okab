@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "bigdecimal"
+require "zlib"
 
 module Okab
   module PDF
@@ -28,6 +29,10 @@ module Okab
 
       def stream(data, dictionary = "")
         add("<< /Length #{data.bytesize} #{dictionary} >>\nstream\n".b + data.b + "\nendstream".b)
+      end
+
+      def deflate(data, dictionary = "")
+        stream(Zlib::Deflate.deflate(data), "/Filter /FlateDecode #{dictionary}")
       end
 
       def render(root:, info:)

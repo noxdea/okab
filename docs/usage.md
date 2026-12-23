@@ -156,6 +156,13 @@ pdf_bytes = document.render
 File.binwrite("report.pdf", pdf_bytes)
 ```
 
+Embedded fonts are compressed. Page content stays readable for debugging
+unless you ask for a smaller file:
+
+```ruby
+document = Okab::Document.new(title: "Report", compress: true)
+```
+
 Create at least one page before rendering. Parent directories must already
 exist, and writing to an existing path overwrites it. Metadata accepts
 `title:`, `author:`, and `creator:` (default: `"Okab"`).

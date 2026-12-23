@@ -6,6 +6,9 @@
 - Wrap `Page#text_block` lines at their full width instead of counting the space after the last word, and include `tracking`.
 - Justify lines exactly to the block width, and leave the last line of every paragraph unjustified.
 - Add `Font#wrap` to size a text block before placing it. Wrapping long paragraphs is several times faster.
+- Add `Document.new(compress: true)` to deflate page content, and always deflate embedded fonts and their Unicode maps.
+- Embed an image once when the same bytes are placed more than once.
+- Render long outlines in linear time, and nest them without exhausting the stack.
 
 ## 0.2.0 — 2026-09-24
 
