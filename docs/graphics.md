@@ -55,6 +55,26 @@ or use `fill_and_stroke(color, width: 1)` to fill and stroke with the same color
 | `miter` | Positive miter limit | `10` |
 | `dash` | Array of positive lengths, or `nil` for a solid line | `nil` |
 
+## Fill with a gradient
+
+Pass an `Okab::Gradient` in place of a color to `fill`, `stroke`, or
+`fill_and_stroke`. Its points use the coordinates of the path, and each stop
+pairs a position between `0` and `1` with an RGB color:
+
+```ruby
+sky = Okab::Gradient.linear(from: [48, 480], to: [48, 540],
+  stops: [[0, [0.98, 0.85, 0.6]], [0.4, [0.55, 0.75, 0.95]], [1, [0.1, 0.4, 0.7]]])
+page.rect(48, 480, 180, 60).fill(sky)
+
+glow = Okab::Gradient.radial(center: [340, 510], radius: 30,
+  stops: [[0, [1, 1, 1]], [1, [0.1, 0.4, 0.7]]])
+page.ellipse(310, 480, 60, 60).fill(glow)
+```
+
+The first and last colors continue beyond the ends. Two stops at the same
+position make a hard edge. Gradients are part of the page's vector content, so
+they stay smooth at any zoom. Text accepts solid colors only.
+
 ## Clip drawing to a shape
 
 `with_clip` confines drawing to an `Okab::Path` for the duration of the block

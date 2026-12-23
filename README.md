@@ -33,7 +33,7 @@ produce stable output without timestamps. Its name comes from Arabic *ʿuqāb*,
 ## Features
 
 - TrueType and supported static CFF1 font embedding, including Japanese text when the font contains the glyphs
-- Text and wrapped text, vector paths, clipping, transforms, and opacity
+- Text and wrapped text, vector paths, multi-stop gradients, clipping, transforms, and opacity
 - PNG images with alpha and JPEG images embedded without re-encoding
 - Optional Zaniah vector-document bridge with searchable glyph runs
 - Page links, document outlines, and deterministic PDF output
@@ -85,9 +85,9 @@ pdf.write("slide.pdf")
 ```
 
 The bridge converts Zaniah's top-left coordinates to PDF's lower-left
-coordinates. Solid quads and paths remain PDF vector operations, shaped glyph
-IDs are embedded with `ToUnicode` mappings, and images remain PDF images.
-Unsupported paint effects such as multi-stop gradients and shadows are
+coordinates. Quads, paths, and linear and radial gradients remain PDF vector
+operations, shaped glyph IDs are embedded with `ToUnicode` mappings, and images
+remain PDF images. Unsupported paint effects such as conic gradients and shadows are
 rasterized individually, never as a full-page screenshot. See
 [the adapter guide](https://noxdea.github.io/okab/docs/zaniah-vector.html) for the
 mapping and limits.

@@ -9,7 +9,7 @@ module Okab
     def initialize(title: nil, author: nil, creator: "Okab", compress: false)
       @metadata = {Title: title || "", Author: author || "", Creator: creator}
       @pages, @fonts, @images, @opacities, @outlines = [], {}, {}, {}, []
-      @decoded_images, @compress = {}, compress
+      @decoded_images, @patterns, @compress = {}, {}, compress
     end
 
     def page(width:, height:)
@@ -61,6 +61,10 @@ module Okab
       @opacities[value.to_f] ||= "GS#{@opacities.length + 1}"
     end
 
+    def pattern_name(gradient, matrix)
+      @patterns[[gradient.shading, matrix]] ||= "P#{@patterns.length + 1}"
+    end
+
     def render
       raise InvalidDocument, "document has no pages" if @pages.empty?
 
@@ -73,6 +77,10 @@ module Okab
       opacity_resources = @opacities.to_h do |opacity, name|
         [name, writer.add("<< /Type /ExtGState /ca #{number(opacity)} /CA #{number(opacity)} >>")]
       end
+      pattern_resources = @patterns.to_h do |(shading, matrix), name|
+        [name, writer.add("<< /Type /Pattern /PatternType 2 /Matrix [#{matrix.map { |value| number(value) }.join(' ')}] /Shading #{shading} >>")]
+      end
+      patterns = pattern_resources.empty? ? "" : "/Pattern #{resource_dictionary(pattern_resources)} "
 
       page_refs.each do |page, page_ref|
         font_names = font_resources.to_h { |key, resource| [key.object_id, resource[:name]] }
@@ -82,7 +90,7 @@ module Okab
         fonts = font_resources.values.to_h { |font| [font[:name], font[:ref]] }
         resources = "<< /Font #{resource_dictionary(fonts)} " \
           "/XObject #{resource_dictionary(image_resources)} " \
-          "/ExtGState #{resource_dictionary(opacity_resources)} >>"
+          "/ExtGState #{resource_dictionary(opacity_resources)} #{patterns}>>"
         box = "[0 0 #{number(page.width)} #{number(page.height)}]"
         annotation_refs = annotations.empty? ? "" : "/Annots [#{annotations.map { |ref| "#{ref} 0 R" }.join(' ')}]"
         writer.set(page_ref, "<< /Type /Page /Parent #{pages_ref} 0 R /MediaBox #{box} /Resources #{resources} /Contents #{content_ref} 0 R #{annotation_refs} >>")

@@ -95,7 +95,7 @@ RSpec.describe "Zaniah vector PDF bridge" do
     scene = Zaniah::Scene.new
     scene.vector_sink = recorder
     scene.quad(1, 1, 10, 10, color: "#00f")
-    gradient = Zaniah::Gradient.linear(stops: [[0, "#f00"], [0.5, "#0f0"], [1, "#00f"]])
+    gradient = Zaniah::Gradient.linear(stops: [[0, "#f00"], [0.5, "#0f00"], [1, "#00f"]])
     scene.quad(15, 3, 20, 12, color: gradient)
     scene.shadow(40, 5, 10, 10, blur: 3, color: "#0008")
     pdf, page = pdf_page(recorder.document)
@@ -107,6 +107,34 @@ RSpec.describe "Zaniah vector PDF bridge" do
     gradient_image = images.find { |image| image.width == 20 }
     expect(gradient_image.data.byteslice(0, 3)).not_to eq(gradient_image.data.byteslice((gradient_image.height - 1) * gradient_image.width * 3, 3))
     expect(images.any? { |image| image.alpha&.bytes&.any?(&:positive?) }).to be(true)
+  end
+
+  it "keeps linear and radial gradients as vector shadings that match the preview" do
+    recorder = vector::Recorder.new(width: 120, height: 80)
+    scene = Zaniah::Scene.new
+    scene.vector_sink = recorder
+    scene.quad(0, 0, 120, 80, color: "#fff")
+    stops = [[0, "#f00"], [0.3, "#0f0"], [1, "#00f"]]
+    scene.quad(5, 5, 50, 25, color: Zaniah::Gradient.linear(angle: 30, stops: stops), radius: 6)
+    scene.quad(65, 5, 50, 25, color: Zaniah::Gradient.linear(stops: [[0.2, "#ff08"], [0.8, "#f0f8"]]))
+    scene.quad(5, 40, 50, 30, color: Zaniah::Gradient.radial(center: [0.3, 0.4], radius: 0.6, stops: stops))
+    scene.push_transform(Zaniah::Transform.translate(75, 40).compose(Zaniah::Transform.rotate(20))) do
+      scene.quad(0, 0, 35, 20, color: Zaniah::Gradient.linear(angle: 0, stops: stops))
+    end
+    pdf, page = pdf_page(recorder.document)
+    expect(page.operations.map(&:first)).not_to include(:image)
+    skip "pdftoppm is unavailable" unless system("which", "pdftoppm", out: File::NULL, err: File::NULL)
+
+    source = Zaniah::GPU::Software.new(120, 80).render(scene, clear: "#fff")
+    Dir.mktmpdir("okab-vector-pdf-") do |directory|
+      input = File.join(directory, "page.pdf")
+      File.binwrite(input, pdf.render)
+      output, status = Open3.capture2e("pdftoppm", "-singlefile", "-r", "72", "-png", input, File.join(directory, "page"))
+      expect(status).to be_success, output
+      *, actual = Zaniah::PNG.decode(File.binread(File.join(directory, "page.png")))
+      errors = source.bytes.zip(actual.bytes).map { |left, right| (left - right).abs }
+      expect(errors.sum.to_f / errors.length).to be < 2.5
+    end
   end
 
   it "stays visually close for solid vector geometry and image placement" do

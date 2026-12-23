@@ -44,6 +44,7 @@ module Okab
       @document, @width, @height = document, Float(width), Float(height)
       raise ArgumentError, "page dimensions must be finite and positive" unless [@width, @height].all? { |value| value.finite? && value.positive? }
       @operations, @annotations, @open_clips = [], [], 0
+      @matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     end
 
     def text(string, x:, y:, font:, size:, color: [0, 0, 0], tracking: 0, bold: false, italic: false)
@@ -107,13 +108,13 @@ module Okab
 
     def fill(color, rule: :nonzero)
       raise ArgumentError, "fill rule must be nonzero or evenodd" unless %i[nonzero evenodd].include?(rule)
-      raw("#{rgb(color).join(' ')} rg\n#{rule == :evenodd ? 'f*' : 'f'}")
+      raw("#{paint(color)}\n#{rule == :evenodd ? 'f*' : 'f'}")
     end
 
     def stroke(color, width: 1, cap: :butt, join: :miter, miter: 10, dash: nil)
       raise ArgumentError, "line cap must be butt, round, or square" unless %i[butt round square].include?(cap)
       raise ArgumentError, "line join must be miter, round, or bevel" unless %i[miter round bevel].include?(join)
-      style = "#{rgb(color).join(' ')} RG\n#{positive(width, 'line width')} w\n#{ {butt: 0, round: 1, square: 2}.fetch(cap) } J\n#{ {miter: 0, round: 1, bevel: 2}.fetch(join) } j\n#{positive(miter, 'miter limit')} M"
+      style = "#{paint(color, stroke: true)}\n#{positive(width, 'line width')} w\n#{ {butt: 0, round: 1, square: 2}.fetch(cap) } J\n#{ {miter: 0, round: 1, bevel: 2}.fetch(join) } j\n#{positive(miter, 'miter limit')} M"
       if dash
         raise ArgumentError, "dash must contain positive lengths" unless dash.is_a?(Array) && !dash.empty? && dash.all? { |value| value.is_a?(Numeric) && value.finite? && value.positive? }
         style << "\n[#{dash.map { |value| PDF::Encoding.number(value) }.join(' ')}] 0 d"
@@ -122,7 +123,7 @@ module Okab
       end
       raw("#{style}\nS")
     end
-    def fill_and_stroke(color, width: 1) = raw("#{rgb(color).join(' ')} rg\n#{rgb(color).join(' ')} RG\n#{positive(width, 'line width')} w\nB")
+    def fill_and_stroke(color, width: 1) = raw("#{paint(color)}\n#{paint(color, stroke: true)}\n#{positive(width, 'line width')} w\nB")
 
     def clip
       raise ArgumentError, "clip requires a block" unless block_given?
@@ -144,7 +145,11 @@ module Okab
     def transform(a, b, c, d, e, f)
       raise ArgumentError, "transform requires a block" unless block_given?
       values = [a, b, c, d, e, f].map { |value| finite(value, 'transform') }
+      outer = @matrix
+      @matrix = compose(values, outer)
       scoped("#{values.map { |value| PDF::Encoding.number(value) }.join(' ')} cm") { yield self }
+    ensure
+      @matrix = outer if outer
     end
 
     def opacity(value)
@@ -249,6 +254,20 @@ module Okab
       valid = color.is_a?(Array) && color.length == 3 && color.all? { |value| value.is_a?(Numeric) && !value.is_a?(Complex) && value.finite? && value.between?(0, 1) }
       raise ArgumentError, "color must contain three finite values between 0 and 1" unless valid
       color.map { |value| PDF::Encoding.number(value) }
+    end
+
+    # A pattern ignores the transforms around its path, so it carries their product.
+    def paint(color, stroke: false)
+      return "#{rgb(color).join(' ')} #{stroke ? 'RG' : 'rg'}" unless color.is_a?(Gradient)
+
+      "/Pattern #{stroke ? 'CS' : 'cs'}\n/#{@document.pattern_name(color, @matrix)} #{stroke ? 'SCN' : 'scn'}"
+    end
+
+    def compose(inner, outer)
+      a, b, c, d, e, f = inner
+      oa, ob, oc, od, oe, of = outer
+      [a * oa + b * oc, a * ob + b * od, c * oa + d * oc, c * ob + d * od,
+        e * oa + f * oc + oe, e * ob + f * od + of]
     end
 
     def normalize_bounds(bounds)

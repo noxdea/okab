@@ -17,6 +17,7 @@ module Okab
     def register_image: (Image image) -> String
     def decode_image: (String bytes, ?format: Symbol) -> Image
     def opacity_name: (Numeric value) -> String
+    def pattern_name: (Gradient gradient, Array[Float] matrix) -> String
   end
 
   class Path
@@ -47,9 +48,9 @@ module Okab
     def rect: (Numeric x, Numeric y, Numeric width, Numeric height) -> self
     def ellipse: (Numeric x, Numeric y, Numeric width, Numeric height) -> self
     def path: (Path outline) -> self
-    def fill: (Array[Numeric] color, ?rule: :nonzero | :evenodd) -> self
-    def stroke: (Array[Numeric] color, ?width: Numeric, ?cap: :butt | :round | :square, ?join: :miter | :round | :bevel, ?miter: Numeric, ?dash: Array[Numeric]?) -> self
-    def fill_and_stroke: (Array[Numeric] color, ?width: Numeric) -> self
+    def fill: (Array[Numeric] | Gradient color, ?rule: :nonzero | :evenodd) -> self
+    def stroke: (Array[Numeric] | Gradient color, ?width: Numeric, ?cap: :butt | :round | :square, ?join: :miter | :round | :bevel, ?miter: Numeric, ?dash: Array[Numeric]?) -> self
+    def fill_and_stroke: (Array[Numeric] | Gradient color, ?width: Numeric) -> self
     def clip: () { (Path) -> void } -> self
     def with_clip: (Path path, ?rule: :nonzero | :evenodd) { (Page) -> void } -> self
     def transform: (Numeric a, Numeric b, Numeric c, Numeric d, Numeric e, Numeric f) { (Page) -> void } -> self
@@ -98,6 +99,15 @@ module Okab
     attr_reader decode_parms: String?
     def self.decode: (String bytes, ?format: Symbol) -> Image
     def initialize: (width: Integer, height: Integer, color_space: Symbol, data: String, ?alpha: String?, ?filter: Symbol?, ?decode_parms: String?, ?orientation: Integer) -> void
+  end
+
+  class Gradient
+    attr_reader kind: :linear | :radial
+    attr_reader coordinates: Array[Float]
+    attr_reader stops: Array[[Float, Array[Float]]]
+    def self.linear: (from: Array[Numeric], to: Array[Numeric], stops: Array[[Numeric, Array[Numeric]]]) -> Gradient
+    def self.radial: (center: Array[Numeric], radius: Numeric, stops: Array[[Numeric, Array[Numeric]]]) -> Gradient
+    def shading: () -> String
   end
 
   class ZaniahVector

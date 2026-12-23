@@ -262,6 +262,29 @@ RSpec.describe Okab do
     end
   end
 
+  it "paints gradients as PDF shadings in the coordinates of their path" do
+    stops = [[0.25, [1, 0, 0]], [0.5, [0, 1, 0]], [0.5, [0, 0, 1]], [1, [1, 1, 1]]]
+    linear = Okab::Gradient.linear(from: [0, 0], to: [10, 0], stops: stops)
+    document = Okab::Document.new
+    page = document.page(width: 100, height: 100) do |target|
+      target.rect(0, 0, 10, 10).fill(linear)
+      target.transform(2, 0, 0, 2, 5, 0) { target.transform(1, 0, 0, 1, 3, 4) { target.rect(0, 0, 10, 10).stroke(linear) } }
+      target.rect(0, 0, 10, 10).fill(linear)
+      target.ellipse(0, 0, 9, 9).fill(Okab::Gradient.radial(center: [4, 5], radius: 6, stops: stops))
+    end
+    expect(page.content(fonts: {}).scan(/\/P\d (?:scn|SCN)/)).to eq(["/P1 scn", "/P2 SCN", "/P1 scn", "/P3 scn"])
+    pdf = document.render
+    expect(pdf).to include("/Matrix [2.0 0.0 0.0 2.0 11.0 8.0]".b, "/Coords [0.0 0.0 10.0 0.0]".b,
+      "/Coords [4.0 5.0 0.0 4.0 5.0 6.0]".b, "/Bounds [0.25 0.5]".b)
+
+    expect { Okab::Gradient.linear(from: [0, 0], to: [0, 0], stops: stops) }.to raise_error(ArgumentError, /differ/)
+    expect { Okab::Gradient.radial(center: [0, 0], radius: 0, stops: stops) }.to raise_error(ArgumentError, /radius/)
+    expect { Okab::Gradient.linear(from: [0, Float::NAN], to: [1, 0], stops: stops) }.to raise_error(ArgumentError, /points/)
+    [[], stops.take(1), stops.reverse, [[0, [0, 0, 0]], [2, [0, 0, 0]]], [[0, [0, 0]], [1, [0, 0, 0]]]].each do |invalid|
+      expect { Okab::Gradient.linear(from: [0, 0], to: [1, 0], stops: invalid) }.to raise_error(ArgumentError, /stops/)
+    end
+  end
+
   it "rejects invalid text and page geometry" do
     expect { Okab::Document.new.page(width: Float::INFINITY, height: 10) }.to raise_error(ArgumentError, /dimensions/)
     page = Okab::Document.new.page(width: 100, height: 100)

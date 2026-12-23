@@ -62,7 +62,7 @@ module Okab
     def draw_quad(command)
       bounds = command.bounds
       return if bounds.width <= 0 || bounds.height <= 0
-      unless command.fill.is_a?(::Zaniah::Color)
+      unless command.fill.is_a?(::Zaniah::Color) || shading?(command.fill)
         return draw_raster_image(raster_quad(command), bounds, command.opacity)
       end
       widths, border_color = command.border
@@ -70,7 +70,11 @@ module Okab
         return draw_raster_image(raster_quad(command), bounds, command.opacity)
       end
       outer = rounded_rect(bounds, command.radii)
-      paint_fill(outer, command.fill, command.opacity)
+      if command.fill.is_a?(::Zaniah::Color)
+        paint_fill(outer, command.fill, command.opacity)
+      else
+        paint_gradient(outer, command.fill, bounds, command.opacity)
+      end
       return unless widths.any?(&:positive?) && border_color.a.positive?
       if command.border_style == :dashed
         inset = widths.first / 2.0
@@ -271,6 +275,29 @@ module Okab
     def paint_fill(path, color, opacity, rule: :nonzero)
       return unless color.a.positive?
       with_alpha(color.a * opacity) { @page.path(path).fill(rgb(color), rule: rule.to_sym) }
+    end
+
+    # PDF shadings have no conic kind, and varying alpha would need a soft mask.
+    def shading?(gradient)
+      %i[linear radial].include?(gradient.kind) && gradient.stops.map { |_, color| color.a }.uniq.one?
+    end
+
+    # Zaniah measures gradients in a unit square stretched over the bounds.
+    def paint_gradient(path, gradient, bounds, opacity)
+      stops = gradient.stops.map { |position, color| [position, rgb(color)] }
+      paint = if gradient.kind == :linear
+        x, y = Math.cos(gradient.angle * Math::PI / 180) / 2, Math.sin(gradient.angle * Math::PI / 180) / 2
+        Gradient.linear(from: [0.5 - x, 0.5 - y], to: [0.5 + x, 0.5 + y], stops: stops)
+      else
+        Gradient.radial(center: gradient.center, radius: gradient.radius, stops: stops)
+      end
+      with_alpha(gradient.stops.first.last.a * opacity) do
+        @page.with_clip(path) do
+          @page.transform(bounds.width, 0, 0, -bounds.height, bounds.x, @page.height - bounds.y) do
+            @page.rect(0, 0, 1, 1).fill(paint)
+          end
+        end
+      end
     end
 
     def paint_stroke(path, color, width, opacity, cap: :butt, join: :miter, miter: 10, dash: nil)

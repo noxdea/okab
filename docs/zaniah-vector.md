@@ -33,10 +33,11 @@ Okab draws the recorded commands.
 | Zaniah command | PDF representation |
 |---|---|
 | Solid `Quad`, `Path`, plain `Underline` | PDF fill/stroke path with the source color, fill rule, line cap/join, and opacity |
+| Linear or radial gradient `Quad` | PDF shading, when all its stops have the same alpha |
 | `GlyphRun` | Embedded `Okab::Font` CID glyphs at their shaped positions, with source clusters in `ToUnicode` |
 | `Image`, `Raster` | Image XObject (including alpha and source cropping); raster tint is applied before embedding |
 | Clip, transform, opacity | PDF graphics-state clip, transform, and `ExtGState` |
-| Gradient `Quad`, `Shadow`, wavy underline, unsupported dashed-border combination | Local image XObject of that command only |
+| Other gradient `Quad`, `Shadow`, wavy underline, unsupported dashed-border combination | Local image XObject of that command only |
 
 ## Searchable text and limits
 
