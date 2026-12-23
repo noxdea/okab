@@ -99,7 +99,7 @@ forms, and PDF/A are out of scope.
 
 - CFF2, variable CFF1, and already CID-keyed CFF fonts are unsupported. CFF embedding requires `subset: true`.
 - PNG input can use any bit depth and interlacing. 16-bit samples are reduced to 8 bits.
-- JPEG input must be 8-bit grayscale or RGB, using baseline, extended-sequential, or progressive encoding. Exif orientation is not applied.
+- JPEG input must be 8-bit grayscale or RGB, using baseline, extended-sequential, or progressive encoding. Exif orientation is applied.
 - Text wrapping does not add pages automatically. Direct text placement does not perform complex-script shaping; supply shaped glyphs through `Page#glyph` or the Zaniah bridge when needed.
 
 ## Documentation

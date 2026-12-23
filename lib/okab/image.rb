@@ -17,7 +17,14 @@ module Okab
     MAX_PNG_BYTES = MAX_PIXELS * 5
     private_constant :MAX_PNG_BYTES
 
-    attr_reader :width, :height, :color_space, :data, :alpha, :filter, :decode_parms
+    # Matrices from the stored unit square to the displayed one, by Exif orientation.
+    ORIENTATIONS = {
+      1 => "1 0 0 1 0 0", 2 => "-1 0 0 1 1 0", 3 => "-1 0 0 -1 1 1", 4 => "1 0 0 -1 0 1",
+      5 => "0 -1 -1 0 1 1", 6 => "0 -1 1 0 0 1", 7 => "0 1 1 0 0 0", 8 => "0 1 -1 0 1 0"
+    }.freeze
+
+    # width and height are the displayed size; stored_width and stored_height are those of the data.
+    attr_reader :width, :height, :stored_width, :stored_height, :orientation, :color_space, :data, :alpha, :filter, :decode_parms
 
     def self.decode(bytes, format: :auto)
       raise ArgumentError, "image data must be a String" unless bytes.is_a?(String)
@@ -29,10 +36,11 @@ module Okab
       format == :png ? decode_png(bytes) : decode_jpeg(bytes)
     end
 
-    def initialize(width:, height:, color_space:, data:, alpha: nil, filter: nil, decode_parms: nil)
+    def initialize(width:, height:, color_space:, data:, alpha: nil, filter: nil, decode_parms: nil, orientation: 1)
       raise InvalidDocument, "invalid image dimensions" unless width.is_a?(Integer) && height.is_a?(Integer) &&
         width.positive? && height.positive? && width * height <= MAX_PIXELS
       raise InvalidDocument, "invalid image color space" unless %i[gray rgb].include?(color_space)
+      raise InvalidDocument, "invalid image orientation" unless ORIENTATIONS.key?(orientation)
       raise InvalidDocument, "invalid image data" unless data.is_a?(String)
       if filter == :dct
         raise InvalidDocument, "invalid JPEG data" unless data.start_with?("\xff\xd8".b) && alpha.nil?
@@ -43,7 +51,9 @@ module Okab
         raise InvalidDocument, "invalid alpha data length" if alpha && (!alpha.is_a?(String) || alpha.bytesize != width * height)
       end
 
-      @width, @height, @color_space = width, height, color_space
+      @stored_width, @stored_height, @orientation = width, height, orientation
+      @width, @height = orientation > 4 ? [height, width] : [width, height]
+      @color_space = color_space
       @data, @alpha, @filter, @decode_parms = data.b.freeze, alpha&.b&.freeze, filter, decode_parms
       freeze
     end
@@ -115,7 +125,7 @@ module Okab
 
     def self.decode_jpeg(bytes)
       raise InvalidDocument, "invalid JPEG marker" unless bytes.start_with?("\xff\xd8".b)
-      at, frame = 2, nil
+      at, frame, orientation = 2, nil, nil
       while at + 4 <= bytes.bytesize
         at += 1 while at < bytes.bytesize && bytes.getbyte(at) != 0xff
         at += 1 while at < bytes.bytesize && bytes.getbyte(at) == 0xff
@@ -130,17 +140,36 @@ module Okab
           raise InvalidDocument, "unsupported JPEG component count" unless [1, 3].include?(components)
           raise InvalidDocument, "unsupported JPEG precision" unless precision == 8
           frame = [width, height, components]
+        elsif marker == 0xe1
+          orientation ||= exif_orientation(bytes.byteslice(at + 2, length - 2))
         elsif marker == 0xda
           raise InvalidDocument, "JPEG frame header not found" unless frame
           eoi = bytes.rindex("\xff\xd9".b)
           raise InvalidDocument, "JPEG image data is incomplete" unless eoi && eoi >= at + length
           width, height, components = frame
           return new(width: width, height: height, color_space: components == 1 ? :gray : :rgb,
-            data: bytes, filter: :dct, decode_parms: components == 3 ? "/ColorTransform 1" : nil)
+            data: bytes, filter: :dct, decode_parms: components == 3 ? "/ColorTransform 1" : nil, orientation: orientation || 1)
         end
         at += length
       end
       raise InvalidDocument, frame ? "JPEG scan header not found" : "JPEG frame header not found"
+    end
+
+    # Damaged Exif data only loses the orientation, as in other viewers.
+    def self.exif_orientation(segment)
+      return unless segment.start_with?("Exif\0\0".b)
+      tiff = segment.byteslice(6..)
+      short, long = {"II*\0".b => %w[v V], "MM\0*".b => %w[n N]}[tiff.byteslice(0, 4)]
+      directory = tiff.unpack1(long, offset: 4) if short && tiff.bytesize >= 8
+      return unless directory && directory + 2 <= tiff.bytesize
+      tiff.unpack1(short, offset: directory).times do |index|
+        entry = tiff.byteslice(directory + 2 + index * 12, 12)
+        return unless entry&.bytesize == 12
+        next unless entry.unpack1(short) == 0x0112
+        value = entry.unpack1(short, offset: 8)
+        return ORIENTATIONS.key?(value) ? value : nil
+      end
+      nil
     end
 
     def self.inflate_bounded(bytes, expected)

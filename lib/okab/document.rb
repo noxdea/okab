@@ -142,14 +142,14 @@ module Okab
     def render_images(writer)
       @images.values.to_h do |name, image|
         smask = image.alpha && writer.stream(Zlib::Deflate.deflate(image.alpha),
-          "/Type /XObject /Subtype /Image /Width #{image.width} /Height #{image.height} " \
+          "/Type /XObject /Subtype /Image /Width #{image.stored_width} /Height #{image.stored_height} " \
           "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")
         filter = image.filter == :dct ? "/Filter /DCTDecode" : "/Filter /FlateDecode"
         data = image.filter == :dct ? image.data : Zlib::Deflate.deflate(image.data)
         color_space = image.color_space == :gray ? "/DeviceGray" : "/DeviceRGB"
         decode = image.decode_parms ? "/DecodeParms << #{image.decode_parms} >>" : ""
         mask = smask ? "/SMask #{smask} 0 R" : ""
-        ref = writer.stream(data, "/Type /XObject /Subtype /Image /Width #{image.width} /Height #{image.height} " \
+        ref = writer.stream(data, "/Type /XObject /Subtype /Image /Width #{image.stored_width} /Height #{image.stored_height} " \
           "/ColorSpace #{color_space} /BitsPerComponent 8 #{filter} #{decode} #{mask}")
         [name, ref]
       end

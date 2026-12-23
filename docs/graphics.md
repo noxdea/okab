@@ -123,7 +123,9 @@ page.image(image, x: 48, y: 48, width: width, height: height)
 
 Set both output dimensions. Okab stretches the image to that rectangle; the
 calculation above preserves its aspect ratio. PNG alpha is embedded as a
-soft mask. JPEG compressed bytes are embedded without re-encoding.
+soft mask. JPEG compressed bytes are embedded without re-encoding. A photo with
+an Exif orientation is drawn upright, and `width` and `height` are the size it
+is displayed at; `stored_width` and `stored_height` are those of the data.
 
 Reuse a decoded `Okab::Image` when placing the same image repeatedly to reuse
 the document's image resource. Repeatedly passing raw bytes decodes separate

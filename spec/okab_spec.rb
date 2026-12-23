@@ -228,6 +228,40 @@ RSpec.describe Okab do
     expect(pdf).to include(jpeg)
   end
 
+  it "places a JPEG upright and reports its displayed size for every Exif orientation" do
+    jpeg = File.binread(File.expand_path("fixtures/tiny.jpg", __dir__))
+    # Declares two stored columns and one row, which is all the PDF dictionaries depend on.
+    jpeg = jpeg.sub(/(\xff\xc0...)(..)(..)/mn) { "#{$1}\x00\x01\x00\x02".b }
+    # Where the stored top-left and top-right corners belong in the displayed unit square.
+    corners = {1 => [[0, 1], [1, 1]], 2 => [[1, 1], [0, 1]], 3 => [[1, 0], [0, 0]], 4 => [[0, 0], [1, 0]],
+      5 => [[0, 1], [0, 0]], 6 => [[1, 1], [1, 0]], 7 => [[1, 0], [1, 1]], 8 => [[0, 0], [0, 1]]}
+    corners.each do |orientation, expected|
+      [["n", "N", "MM\0*"], ["v", "V", "II*\0"]].each do |short, long, header|
+        tiff = header.b + [8].pack(long) + [1, 0x0112, 3].pack("#{short}*") + [1].pack(long) + [orientation, 0].pack("#{short}*")
+        segment = "Exif\0\0".b + tiff
+        tagged = jpeg.byteslice(0, 2) + "\xff\xe1".b + [segment.bytesize + 2].pack("n") + segment + jpeg.byteslice(2..)
+        image = Okab::Image.decode(tagged)
+        expect([image.orientation, image.width, image.height]).to eq([orientation, *(orientation > 4 ? [1, 2] : [2, 1])])
+
+        document = Okab::Document.new
+        page = document.page(width: 100, height: 100) { |target| target.image(image, x: 0, y: 0, width: 1, height: 1) }
+        matrix = page.content(fonts: {})[/(\S+ \S+ \S+ \S+ \S+ \S+) cm\n\/Im1/, 1].split.map(&:to_f)
+        placed = [[0, 1], [1, 1]].map { |x, y| [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]] }
+        expect(placed).to eq(expected)
+        expect(document.render).to include("/Width 2 /Height 1".b)
+      end
+    end
+  end
+
+  it "ignores damaged Exif data" do
+    jpeg = File.binread(File.expand_path("fixtures/tiny.jpg", __dir__))
+    ["", "MM\0*", "MM\0*\xff\xff\xff\xff", "MM\0*\0\0\0\x08\xff\xff\x01\x12", "XX\0*\0\0\0\x08"].each do |tiff|
+      segment = "Exif\0\0".b + tiff.b
+      tagged = jpeg.byteslice(0, 2) + "\xff\xe1".b + [segment.bytesize + 2].pack("n") + segment + jpeg.byteslice(2..)
+      expect(Okab::Image.decode(tagged).orientation).to eq(1)
+    end
+  end
+
   it "rejects invalid text and page geometry" do
     expect { Okab::Document.new.page(width: Float::INFINITY, height: 10) }.to raise_error(ArgumentError, /dimensions/)
     page = Okab::Document.new.page(width: 100, height: 100)

@@ -156,7 +156,7 @@ module Okab
     def image(data, x:, y:, width:, height:, format: :auto)
       image = data.is_a?(Image) ? data : @document.decode_image(data, format: format)
       name = @document.register_image(image)
-      @operations << [:image, name, finite(x, "x"), finite(y, "y"), finite(width, "width"), finite(height, "height")]
+      @operations << [:image, name, finite(x, "x"), finite(y, "y"), finite(width, "width"), finite(height, "height"), image.orientation]
       self
     end
 
@@ -193,8 +193,9 @@ module Okab
           matrix = italic ? "1 0 0.2 1 #{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} Tm" : "#{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} Td"
           output << "BT /#{fonts.fetch(font.object_id)} #{PDF::Encoding.number(size)} Tf #{PDF::Encoding.number(tracking)} Tc #{bold ? 2 : 0} Tr #{matrix} #{PDF::Encoding.hex(encoded)} Tj ET\n".b
         when :image
-          _, name, x, y, width, height = operation
-          output << "q\n#{PDF::Encoding.number(width)} 0 0 #{PDF::Encoding.number(height)} #{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} cm\n/#{name} Do\nQ\n".b
+          _, name, x, y, width, height, orientation = operation
+          upright = orientation == 1 ? "" : "#{Image::ORIENTATIONS.fetch(orientation)} cm\n"
+          output << "q\n#{PDF::Encoding.number(width)} 0 0 #{PDF::Encoding.number(height)} #{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} cm\n#{upright}/#{name} Do\nQ\n".b
         end
       end
       @open_clips.times { output << "Q\n".b }

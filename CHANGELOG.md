@@ -11,6 +11,7 @@
 - Render long outlines in linear time, and nest them without exhausting the stack.
 - Decode PNGs at every bit depth and with Adam7 interlacing. 8-bit PNGs decode 1.5 to 3.8 times faster.
 - Decode image bytes whose string is not marked as binary.
+- Place JPEG photos upright according to their Exif orientation. `Image#width` and `#height` are now the displayed size, and `#stored_width` and `#stored_height` that of the data.
 
 ## 0.2.0 — 2026-09-24
 

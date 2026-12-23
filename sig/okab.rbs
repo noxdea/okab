@@ -85,15 +85,19 @@ module Okab
   end
 
   class Image
+    ORIENTATIONS: Hash[Integer, String]
     attr_reader width: Integer
     attr_reader height: Integer
+    attr_reader stored_width: Integer
+    attr_reader stored_height: Integer
+    attr_reader orientation: Integer
     attr_reader color_space: Symbol
     attr_reader data: String
     attr_reader alpha: String?
     attr_reader filter: Symbol?
     attr_reader decode_parms: String?
     def self.decode: (String bytes, ?format: Symbol) -> Image
-    def initialize: (width: Integer, height: Integer, color_space: Symbol, data: String, ?alpha: String?, ?filter: Symbol?, ?decode_parms: String?) -> void
+    def initialize: (width: Integer, height: Integer, color_space: Symbol, data: String, ?alpha: String?, ?filter: Symbol?, ?decode_parms: String?, ?orientation: Integer) -> void
   end
 
   class ZaniahVector
