@@ -15,7 +15,7 @@ or a general document layout engine.
 | Static, name-keyed CFF1 OpenType | Embedded as a CID-keyed subset |
 | CFF2 | Unsupported |
 | Variable CFF1 | Unsupported |
-| Already CID-keyed CFF | Unsupported |
+| CID-keyed CFF1 OpenType, such as most Japanese fonts | Embedded as a subset with Alhena versions after 0.3.0 |
 
 CFF1 embedding requires `subset: true`, the default for page text. Font
 parsing and subsetting use [Alhena](https://github.com/noxdea/alhena).

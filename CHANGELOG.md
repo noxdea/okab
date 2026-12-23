@@ -14,6 +14,7 @@
 - Add `Okab::Gradient.linear` and `.radial` to fill and stroke paths with multi-stop gradients that stay sharp at any zoom.
 - Keep linear and radial Zaniah gradients as PDF vector shadings instead of images, unless the opacity of their stops differs.
 - Place JPEG photos upright according to their Exif orientation. `Image#width` and `#height` are now the displayed size, and `#stored_width` and `#stored_height` that of the data.
+- Embed CID-keyed CFF fonts, such as most Japanese OpenType fonts, with Alhena versions after 0.3.0.
 
 ## 0.2.0 — 2026-09-24
 
