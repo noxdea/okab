@@ -9,6 +9,8 @@
 - Add `Document.new(compress: true)` to deflate page content, and always deflate embedded fonts and their Unicode maps.
 - Embed an image once when the same bytes are placed more than once.
 - Render long outlines in linear time, and nest them without exhausting the stack.
+- Decode PNGs at every bit depth and with Adam7 interlacing. 8-bit PNGs decode 1.5 to 3.8 times faster.
+- Decode image bytes whose string is not marked as binary.
 
 ## 0.2.0 — 2026-09-24
 

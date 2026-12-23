@@ -177,6 +177,32 @@ RSpec.describe Okab do
     expect { Okab::Image.decode(png.sub("IHDR", "IXXX")) }.to raise_error(Okab::InvalidDocument, /checksum/)
   end
 
+  it "decodes every PNG bit depth and scales samples to 8 bits" do
+    decode = ->(*arguments, **options) { Okab::Image.decode(png_image(*arguments, **options)).data.bytes.each_slice(3).map(&:first) }
+    expect(decode.call(9, 1, 0, [0, 0b10100000, 0b10000000].pack("C*"), depth: 1)).to eq([255, 0, 255, 0, 0, 0, 0, 0, 255])
+    expect(decode.call(4, 1, 0, [0, 0b00011011].pack("C*"), depth: 2)).to eq([0, 85, 170, 255])
+    expect(decode.call(2, 1, 0, [0, 0x0f].pack("C*"), depth: 4)).to eq([0, 255])
+    expect(decode.call(3, 1, 0, [0, 0, 0x8000, 0xffff].pack("Cn*"), depth: 16)).to eq([0, 128, 255])
+
+    image = Okab::Image.decode(png_image(3, 1, 3, [0, 0b00011000].pack("C*"), depth: 2,
+      palette: [1, 2, 3, 4, 5, 6, 7, 8, 9].pack("C*"), transparency: [0, 128].pack("C*")))
+    expect(image.data.bytes).to eq([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(image.alpha.bytes).to eq([0, 128, 255])
+    expect { Okab::Image.decode(png_image(1, 1, 2, "\0\0".b, depth: 4)) }.to raise_error(Okab::InvalidDocument, /unsupported/)
+  end
+
+  it "decodes interlaced PNGs with every filter" do
+    # The 5x3 image counts from 0 to 14. Adam7 leaves its third pass empty.
+    rows = [[0, 0], [1, 4], [2, 2], [3, 10, 7, 8], [4, 1, 2], [2, 10, 10], [1, 5, 1, 1, 1, 1]]
+    image = Okab::Image.decode(png_image(5, 3, 0, rows.flatten.pack("C*"), interlace: 1))
+    expect(image.data.bytes.each_slice(3).map(&:first)).to eq((0..14).to_a)
+  end
+
+  it "decodes images read as text instead of binary" do
+    png = png_image(1, 1, 2, [0, 200, 30, 40].pack("C*"))
+    expect(Okab::Image.decode(png.dup.force_encoding("UTF-8")).data.bytes).to eq([200, 30, 40])
+  end
+
   it "places decoded PNGs in the page resource dictionary" do
     document = Okab::Document.new
     document.page(width: 100, height: 100) do |page|
@@ -290,12 +316,13 @@ RSpec.describe Okab do
     expect(subset.bytesize * 10).to be < font.data.bytesize
   end
 
-  def png_image(width, height, color_type, scanlines)
+  def png_image(width, height, color_type, scanlines, depth: 8, interlace: 0, palette: nil, transparency: nil)
     chunk = lambda do |type, data|
       [data.bytesize].pack("N") + type + data + [Zlib.crc32(type + data)].pack("N")
     end
-    header = [width, height, 8, color_type, 0, 0, 0].pack("NNC5")
+    header = [width, height, depth, color_type, 0, 0, interlace].pack("NNC5")
     "\x89PNG\r\n\x1a\n".b + chunk.call("IHDR", header) +
+      (palette ? chunk.call("PLTE", palette) : "".b) + (transparency ? chunk.call("tRNS", transparency) : "".b) +
       chunk.call("IDAT", Zlib::Deflate.deflate(scanlines)) + chunk.call("IEND", "".b)
   end
 end

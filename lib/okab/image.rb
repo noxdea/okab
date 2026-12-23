@@ -9,11 +9,19 @@ module Okab
     private_constant :MAX_PIXELS
     PNG_SIGNATURE = "\x89PNG\r\n\x1a\n".b.freeze
     private_constant :PNG_SIGNATURE
+    PNG_DEPTHS = {0 => [1, 2, 4, 8, 16], 2 => [8, 16], 3 => [1, 2, 4, 8], 4 => [8, 16], 6 => [8, 16]}.freeze
+    private_constant :PNG_DEPTHS
+    ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]].freeze
+    private_constant :ADAM7
+    # Four 8-bit channels and a filter byte for every pixel. 16-bit samples share this bound.
+    MAX_PNG_BYTES = MAX_PIXELS * 5
+    private_constant :MAX_PNG_BYTES
 
     attr_reader :width, :height, :color_space, :data, :alpha, :filter, :decode_parms
 
     def self.decode(bytes, format: :auto)
       raise ArgumentError, "image data must be a String" unless bytes.is_a?(String)
+      bytes = bytes.b
       format = :png if format == :auto && bytes.start_with?(PNG_SIGNATURE)
       format = :jpeg if format == :auto && bytes.start_with?("\xff\xd8".b)
       raise ArgumentError, "unsupported image format" unless %i[png jpeg].include?(format)
@@ -61,61 +69,45 @@ module Okab
       end
       raise InvalidDocument, "missing PNG header" unless header&.bytesize == 13
       width, height, depth, type, compression, filtering, interlace = header.unpack("NNC5")
-      raise InvalidDocument, "unsupported PNG format" unless depth == 8 && compression.zero? && filtering.zero? && interlace.zero?
-      # ponytail: only 8-bit non-interlaced PNG is decoded; packed, 16-bit, and Adam7 modes add separate row walkers.
       raise InvalidDocument, "invalid PNG dimensions" unless width.positive? && height.positive? && width * height <= MAX_PIXELS
       channels = {0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4}[type]
       raise InvalidDocument, "unsupported PNG color type" unless channels
+      raise InvalidDocument, "unsupported PNG format" unless PNG_DEPTHS.fetch(type).include?(depth) &&
+        compression.zero? && filtering.zero? && [0, 1].include?(interlace)
       raise InvalidDocument, "indexed PNG has no palette" if type == 3 && (!palette || palette.empty? || palette.bytesize % 3 != 0)
-      decoded = inflate_bounded(compressed, (width * channels + 1) * height)
-      row_bytes, bpp = width * channels, channels
-      prior = "\0" * row_bytes
-      rgb, alpha = +"".b, +"".b
-      height.times do |row|
-        offset = row * (row_bytes + 1)
-        filter = decoded.getbyte(offset)
-        current = decoded.byteslice(offset + 1, row_bytes).bytes
-        prior_bytes = prior.bytes
-        current.each_index do |index|
-          left = index >= bpp ? current[index - bpp] : 0
-          above = prior_bytes[index]
-          upper_left = index >= bpp ? prior_bytes[index - bpp] : 0
-          current[index] = (current[index] + case filter
-          when 0 then 0
-          when 1 then left
-          when 2 then above
-          when 3 then (left + above) / 2
-          when 4 then paeth(left, above, upper_left)
-          else raise InvalidDocument, "invalid PNG filter"
-          end) & 255
-        end
-        prior = current.pack("C*")
-        width.times do |column|
-          pixel = column * channels
-          case type
-          when 0
-            gray = current[pixel]
-            rgb << gray.chr * 3
-            alpha << (transparency&.unpack1("n") == gray ? 0 : 255)
-          when 2
-            values = current[pixel, 3]
-            rgb << values.pack("C*")
-            alpha << (transparency && transparency.unpack("n*") == values ? 0 : 255)
-          when 3
-            index = current[pixel]
-            raise InvalidDocument, "PNG palette index out of range" if index * 3 + 2 >= palette.bytesize
-            rgb << palette.byteslice(index * 3, 3)
-            alpha << (transparency&.getbyte(index) || 255)
-          when 4
-            rgb << current[pixel].chr * 3
-            alpha << current[pixel + 1]
-          when 6
-            rgb << current[pixel, 3].pack("C*")
-            alpha << current[pixel + 3]
+
+      passes = (interlace.zero? ? [[0, 0, 1, 1]] : ADAM7).filter_map do |x, y, dx, dy|
+        columns, rows = (width - x + dx - 1) / dx, (height - y + dy - 1) / dy
+        [x, y, dx, dy, columns, rows, (columns * channels * depth + 7) / 8] if columns.positive? && rows.positive?
+      end
+      expected = passes.sum { |*, rows, stride| (stride + 1) * rows }
+      raise InvalidDocument, "PNG samples exceed the decoded size limit" if expected > MAX_PNG_BYTES
+      decoded = inflate_bounded(compressed, expected)
+      row_decoder = png_row_decoder(type, depth, palette, transparency)
+      transparent = [4, 6].include?(type) || transparency
+      rgb = "\0".b * (width * height * 3)
+      alpha = "\0".b * (width * height) if transparent
+      at, bpp = 0, [channels * depth / 8, 1].max
+      passes.each do |x, y, dx, dy, columns, rows, stride|
+        prior = Array.new(stride, 0)
+        rows.times do |row|
+          prior = unfilter(decoded.getbyte(at), decoded.byteslice(at + 1, stride).bytes, prior, bpp)
+          at += stride + 1
+          colors, opacities = row_decoder.call(prior, columns)
+          start = (y + row * dy) * width + x
+          if dx == 1
+            rgb[start * 3, columns * 3] = colors
+            alpha[start, columns] = opacities if transparent
+          else
+            columns.times do |column|
+              target = start + column * dx
+              rgb[target * 3, 3] = colors.byteslice(column * 3, 3)
+              alpha.setbyte(target, opacities.getbyte(column)) if transparent
+            end
           end
         end
       end
-      alpha = nil if alpha.each_byte.all? { |value| value == 255 }
+      alpha = nil if alpha && alpha.count("\xff".b) == alpha.bytesize
       new(width: width, height: height, color_space: :rgb, data: rgb, alpha: alpha)
     rescue Zlib::Error => error
       raise InvalidDocument, "invalid PNG compression: #{error.message}"
@@ -166,17 +158,91 @@ module Okab
       inflater&.close
     end
 
-    def self.paeth(left, above, upper_left)
-      estimate = left + above - upper_left
-      left_distance = (estimate - left).abs
-      above_distance = (estimate - above).abs
-      corner_distance = (estimate - upper_left).abs
-      if left_distance <= above_distance && left_distance <= corner_distance
-        left
-      elsif above_distance <= corner_distance
-        above
+    # Returns a row converter: (filtered-out bytes, columns) -> [RGB bytes, alpha bytes or nil].
+    def self.png_row_decoder(type, depth, palette, transparency)
+      maximum = (1 << depth) - 1
+      scaled = depth == 16 ? ->(samples) { samples.map { |value| (value * 255 + 32_767) / 65_535 }.pack("C*") } : ->(samples) { samples.pack("C*") }
+      case type
+      when 0
+        gray = Array.new(maximum + 1) { |value| ((value * 255 * 2 + maximum) / (2 * maximum)).chr * 3 }
+        key = transparency&.unpack1("n")
+        lambda do |bytes, columns|
+          samples = png_samples(bytes, depth, columns)
+          [samples.map { |value| gray[value] }.join, transparency && samples.map { |value| value == key ? 0 : 255 }.pack("C*")]
+        end
+      when 2
+        key = transparency&.unpack("n3")
+        lambda do |bytes, columns|
+          samples = png_samples(bytes, depth, columns * 3)
+          [scaled.call(samples), transparency && samples.each_slice(3).map { |color| color == key ? 0 : 255 }.pack("C*")]
+        end
+      when 3
+        colors = palette.unpack("a3" * (palette.bytesize / 3))
+        opacities = Array.new(colors.length) { |index| transparency&.getbyte(index) || 255 }
+        lambda do |bytes, columns|
+          samples = png_samples(bytes, depth, columns)
+          raise InvalidDocument, "PNG palette index out of range" if samples.max >= colors.length
+          [samples.map { |index| colors[index] }.join, transparency && samples.map { |index| opacities[index] }.pack("C*")]
+        end
+      when 4
+        lambda do |bytes, columns|
+          row = scaled.call(png_samples(bytes, depth, columns * 2))
+          [row.unpack("ax" * columns).map { |value| value * 3 }.join, row.unpack("xa" * columns).join]
+        end
+      when 6
+        lambda do |bytes, columns|
+          row = scaled.call(png_samples(bytes, depth, columns * 4))
+          [row.unpack("a3x" * columns).join, row.unpack("x3a" * columns).join]
+        end
+      end
+    end
+
+    def self.png_samples(bytes, depth, count)
+      case depth
+      when 8 then bytes
+      when 16 then bytes.pack("C*").unpack("n*")
       else
-        upper_left
+        mask, shifts = (1 << depth) - 1, (0...8 / depth).map { |index| 8 - depth * (index + 1) }
+        bytes.flat_map { |byte| shifts.map { |shift| (byte >> shift) & mask } }.first(count)
+      end
+    end
+
+    def self.unfilter(filter, bytes, prior, bpp)
+      case filter
+      when 0 then bytes
+      when 1
+        index, size = bpp, bytes.length
+        while index < size
+          bytes[index] = (bytes[index] + bytes[index - bpp]) & 255
+          index += 1
+        end
+        bytes
+      when 2 then bytes.each_with_index.map { |byte, index| (byte + prior[index]) & 255 }
+      when 3
+        bytes.each_index { |index| bytes[index] = (bytes[index] + ((index < bpp ? 0 : bytes[index - bpp]) + prior[index]) / 2) & 255 }
+        bytes
+      when 4
+        # The Paeth predictor of the first pixel is the byte above it.
+        index, size = 0, bytes.length
+        while index < size
+          above = prior[index]
+          if index >= bpp
+            left, upper_left = bytes[index - bpp], prior[index - bpp]
+            left_distance, above_distance = (above - upper_left).abs, (left - upper_left).abs
+            corner_distance = (left + above - 2 * upper_left).abs
+            above = if left_distance <= above_distance && left_distance <= corner_distance
+              left
+            elsif above_distance <= corner_distance
+              above
+            else
+              upper_left
+            end
+          end
+          bytes[index] = (bytes[index] + above) & 255
+          index += 1
+        end
+        bytes
+      else raise InvalidDocument, "invalid PNG filter"
       end
     end
   end
