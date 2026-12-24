@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 — 2026-12-24
 
 - Restore a `Page#clip` opened inside `transform`, `opacity`, or `with_clip` when that block ends, so the block's state no longer leaks into later drawing.
 - Wrap `Page#text_block` lines at their full width instead of counting the space after the last word, and include `tracking`.
