@@ -15,69 +15,71 @@ module Okab
       @face = face
     end
 
-    def measure(text, size:)
+    def measure(text, size:, kerning: false)
       raise ArgumentError, "text must be valid UTF-8" unless text.is_a?(String) && text.encoding == Encoding::UTF_8 && text.valid_encoding?
       raise ArgumentError, "size must be finite and positive" unless size.is_a?(Numeric) && size.finite? && size.positive?
 
-      advance_units(text) * size.to_f / @face.units_per_em
+      extent(text, kerning).first * size.to_f / @face.units_per_em
     end
 
     # The lines Page#text_block draws, for sizing a block before placing it.
-    def wrap(text, size:, width:, tracking: 0)
+    def wrap(text, size:, width:, tracking: 0, kerning: false)
       raise ArgumentError, "text must be valid UTF-8" unless text.is_a?(String) && text.encoding == Encoding::UTF_8 && text.valid_encoding?
       raise ArgumentError, "size and width must be finite and positive" unless [size, width].all? { |value| value.is_a?(Numeric) && value.real? && value.finite? && value.positive? }
       raise ArgumentError, "tracking must be finite" unless tracking.is_a?(Numeric) && tracking.real? && tracking.finite?
 
-      wrap_lines(text, size: size, width: width, tracking: tracking).map(&:first)
+      wrap_lines(text, size: size, width: width, tracking: tracking, kerning: kerning).map(&:first)
     end
 
     # Pairs each line with whether it ends its paragraph.
-    def wrap_lines(text, size:, width:, tracking: 0)
+    def wrap_lines(text, size:, width:, tracking: 0, kerning: false)
       fits = ->(units, glyphs) { units * size.to_f / @face.units_per_em + tracking * [glyphs - 1, 0].max <= width }
       text.split("\n", -1).flat_map do |paragraph|
-        lines = wrap_paragraph(paragraph, fits)
+        lines = wrap_paragraph(paragraph, fits, kerning)
         lines.each_with_index.map { |line, index| [line, index == lines.length - 1] }
       end
     end
 
     private
 
-    def advance_units(text) = extent(text).first
-
-    # Total advance in font units and number of glyphs.
-    def extent(text)
+    # Total advance in font units, number of glyphs, and the outer glyphs, which kern with their neighbors.
+    def extent(text, kerning)
       glyphs = @face.glyph_ids(text)
-      [glyphs.sum { |glyph| @face.advance_width(glyph) }, glyphs.length]
+      units = glyphs.sum { |glyph| @face.advance_width(glyph) }
+      units += glyphs.each_cons(2).sum { |left, right| @face.kerning(left, right) } if kerning
+      [units, glyphs.length, glyphs.first, glyphs.last]
     end
 
-    def wrap_paragraph(paragraph, fits)
-      lines, line, units, glyphs = [], +"", 0, 0
+    def wrap_paragraph(paragraph, fits, kerning)
+      lines, line, units, glyphs, last = [], +"", 0, 0, nil
+      gap = ->(extent) { kerning && last && extent[2] ? @face.kerning(last, extent[2]) : 0 }
       append = lambda do |text, extent|
         line << text
-        units += extent[0]
+        units += extent[0] + gap.call(extent)
         glyphs += extent[1]
+        last = extent[3] || last
       end
       break_before = lambda do |extent|
-        next if line.empty? || fits.call(units + extent[0], glyphs + extent[1])
+        next if line.empty? || fits.call(units + extent[0] + gap.call(extent), glyphs + extent[1])
         lines << line.rstrip
-        line, units, glyphs = +"", 0, 0
+        line, units, glyphs, last = +"", 0, 0, nil
       end
       paragraph.split(/(?<=\s)/).each do |token|
         # Whitespace may hang past the edge; it is stripped from the line.
         word = token.rstrip
         space = token.delete_prefix(word)
-        word_extent = extent(word)
+        word_extent = extent(word, kerning)
         break_before.call(word_extent) unless word.empty?
-        if fits.call(*word_extent)
+        if fits.call(*word_extent.first(2))
           append.call(word, word_extent)
         else
           word.each_grapheme_cluster do |cluster|
-            cluster_extent = extent(cluster)
+            cluster_extent = extent(cluster, kerning)
             break_before.call(cluster_extent)
             append.call(cluster, cluster_extent)
           end
         end
-        append.call(space, extent(space)) unless space.empty?
+        append.call(space, extent(space, kerning)) unless space.empty?
       end
       lines << line.rstrip unless line.empty? && !paragraph.empty?
       lines
@@ -93,7 +95,7 @@ module Okab
     end
 
     def face = @font.face
-    def measure(text, size:) = @font.measure(text, size: size)
+    def measure(text, size:, kerning: false) = @font.measure(text, size: size, kerning: kerning)
 
     def encode(string)
       codepoints = string.codepoints
@@ -117,6 +119,20 @@ module Okab
         cids << cid
       end
       cids.pack("n*")
+    end
+
+    # Splits encoded text where a pair kerns, as [bytes, adjustment before the next part in thousandths of the font size].
+    def kerned(encoded)
+      cids = encoded.unpack("n*")
+      parts, start = [], 0
+      cids.each_cons(2).with_index(1) do |(left, right), index|
+        adjustment = face.kerning(@characters[left].last, @characters[right].last, size: 1000)
+        next if adjustment.zero?
+
+        parts << [encoded.byteslice(start * 2...index * 2), adjustment]
+        start = index
+      end
+      parts << [encoded.byteslice(start * 2..), 0]
     end
 
     # Preserve glyph IDs produced by an external shaper instead of shaping the

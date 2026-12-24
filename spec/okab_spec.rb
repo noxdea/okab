@@ -112,6 +112,25 @@ RSpec.describe Okab do
       expect(runs(page).map(&:last)).to all(be_within(0.001).of(80))
     end
 
+    it "kerns pairs on request and measures what it draws" do
+      kerned, plain = font.measure("AVATAR To", size: 1000, kerning: true), font.measure("AVATAR To", size: 1000)
+      expect(kerned).to be < plain - 50
+      page.text("AVATAR To", x: 0, y: 0, font: font, size: 1000, kerning: true)
+      shown = page.document.render[/\[(<.*>)\] TJ/, 1]
+      expect(shown.scan(/ (-?[\d.]+) /).flatten.sum(&:to_f)).to be_within(0.01).of(plain - kerned)
+      expect(shown.scan(/<(\h+)>/).join.length).to eq(9 * 4)
+    end
+
+    it "wraps and aligns kerned lines by their kerned width" do
+      width = font.measure("AVA To AVA", size: 10, kerning: true) + 0.001
+      expect(font.wrap("AVA To AVA To", size: 10, width: width, kerning: true)).to eq(["AVA To AVA", "To"])
+      expect(font.wrap("AVA To AVA To", size: 10, width: width)).to eq(["AVA To", "AVA To"])
+      page.text_block("AVA To", x: 0, y: 0, width: 100, font: font, size: 10, line_height: 12, align: :right, kerning: true)
+      expect(page.operations.last[1]).to be_within(0.001).of(100 - font.measure("AVA To", size: 10, kerning: true))
+      narrow = font.measure("AVAV", size: 10, kerning: true) + 0.001
+      expect(font.wrap("AVAVAVAV", size: 10, width: narrow, kerning: true)).to eq(%w[AVAV AVAV])
+    end
+
     it "rejects invalid wrapping dimensions" do
       expect { font.wrap("a", size: 10, width: 0) }.to raise_error(ArgumentError, /width/)
       expect { font.wrap("a", size: 10, width: 10, tracking: Float::NAN) }.to raise_error(ArgumentError, /tracking/)

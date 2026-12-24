@@ -61,7 +61,15 @@ width = font.measure(label, size: 10)
 page.text(label, x: page.width - 48 - width, y: 32, font: font, size: 10)
 ```
 
-Measurement does not include `tracking`, synthetic style effects, kerning,
+Pass `kerning: true` to `measure`, `wrap`, `Page#text`, and `Page#text_block`
+to tighten pairs such as "AV" and "To" as the font asks. Use the same value
+for measuring and drawing.
+
+```ruby
+page.text("AVATAR", x: 48, y: 700, font: font, size: 24, kerning: true)
+```
+
+Measurement does not include `tracking`, synthetic style effects,
 or shaping. Account for those separately when designing a precise layout.
 
 ## Wrap paragraphs

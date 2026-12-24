@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `kerning: true` to `Page#text`, `Page#text_block`, `Font#measure`, and `Font#wrap` for pair kerning. This needs Alhena 0.3.1.
+
 ## 0.2.1 — 2026-12-24
 
 - Restore a `Page#clip` opened inside `transform`, `opacity`, or `with_clip` when that block ends, so the block's state no longer leaks into later drawing.

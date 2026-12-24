@@ -38,9 +38,9 @@ module Okab
     attr_reader annotations: Array[Array[untyped]]
     attr_reader document: Document
     def initialize: (Document document, width: Numeric, height: Numeric) -> void
-    def text: (String string, x: Numeric, y: Numeric, font: Font | EmbeddedFont | Alhena::Font, size: Numeric, ?color: Array[Numeric], ?tracking: Numeric, ?bold: bool, ?italic: bool) -> self
+    def text: (String string, x: Numeric, y: Numeric, font: Font | EmbeddedFont | Alhena::Font, size: Numeric, ?color: Array[Numeric], ?tracking: Numeric, ?bold: bool, ?italic: bool, ?kerning: bool) -> self
     def glyph: (Integer glyph_id, x: Numeric, y: Numeric, font: Font | Alhena::Font, size: Numeric, unicode: String, ?color: Array[Numeric]) -> self
-    def text_block: (String string, x: Numeric, y: Numeric, width: Numeric, font: Font | EmbeddedFont | Alhena::Font, size: Numeric, line_height: Numeric, ?align: Symbol, ?color: Array[Numeric], ?tracking: Numeric) -> self
+    def text_block: (String string, x: Numeric, y: Numeric, width: Numeric, font: Font | EmbeddedFont | Alhena::Font, size: Numeric, line_height: Numeric, ?align: Symbol, ?color: Array[Numeric], ?tracking: Numeric, ?kerning: bool) -> self
     def move_to: (Numeric x, Numeric y) -> self
     def line_to: (Numeric x, Numeric y) -> self
     def curve_to: (Numeric x1, Numeric y1, Numeric x2, Numeric y2, Numeric x3, Numeric y3) -> self
@@ -65,9 +65,9 @@ module Okab
     def self.load: (String path) -> Font
     def self.embed: (Document document, Font | Alhena::Font font, ?subset: bool) -> EmbeddedFont
     def initialize: (Alhena::Font face) -> void
-    def measure: (String text, size: Numeric) -> Float
-    def wrap: (String text, size: Numeric, width: Numeric, ?tracking: Numeric) -> Array[String]
-    def wrap_lines: (String text, size: Numeric, width: Numeric, ?tracking: Numeric) -> Array[[String, bool]]
+    def measure: (String text, size: Numeric, ?kerning: bool) -> Float
+    def wrap: (String text, size: Numeric, width: Numeric, ?tracking: Numeric, ?kerning: bool) -> Array[String]
+    def wrap_lines: (String text, size: Numeric, width: Numeric, ?tracking: Numeric, ?kerning: bool) -> Array[[String, bool]]
   end
 
   class EmbeddedFont
@@ -76,7 +76,7 @@ module Okab
     attr_reader subset: bool
     def initialize: (Document document, Font font, ?subset: bool) -> void
     def face: () -> Alhena::Font
-    def measure: (String text, size: Numeric) -> Float
+    def measure: (String text, size: Numeric, ?kerning: bool) -> Float
     def encode: (String string) -> String
     def encode_glyph: (Integer glyph, unicode: String) -> String
     def glyph_ids: () -> Array[Integer]

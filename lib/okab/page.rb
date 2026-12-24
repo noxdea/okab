@@ -47,14 +47,14 @@ module Okab
       @matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     end
 
-    def text(string, x:, y:, font:, size:, color: [0, 0, 0], tracking: 0, bold: false, italic: false)
+    def text(string, x:, y:, font:, size:, color: [0, 0, 0], tracking: 0, bold: false, italic: false, kerning: false)
       validate_text(string)
       size, tracking = finite(size, "font size"), finite(tracking, "tracking")
       raise ArgumentError, "font size must be positive" unless size.positive?
       raise ArgumentError, "bold and italic must be true or false" unless [bold, italic].all? { |value| value == true || value == false }
       embedded = @document.embed_font(font)
       encoded = embedded.encode(string)
-      @operations << [:text, finite(x, "x"), finite(y, "y"), embedded, encoded, size, rgb(color), tracking, bold, italic]
+      @operations << [:text, finite(x, "x"), finite(y, "y"), embedded, encoded, size, rgb(color), tracking, bold, italic, kerning]
       self
     end
 
@@ -63,11 +63,11 @@ module Okab
       raise ArgumentError, "font size must be positive" unless size.positive?
       embedded = @document.embed_font(font)
       encoded = embedded.encode_glyph(glyph_id, unicode: unicode)
-      @operations << [:text, finite(x, "x"), finite(y, "y"), embedded, encoded, size, rgb(color), 0.0, false, false]
+      @operations << [:text, finite(x, "x"), finite(y, "y"), embedded, encoded, size, rgb(color), 0.0, false, false, false]
       self
     end
 
-    def text_block(string, x:, y:, width:, font:, size:, line_height:, align: :left, color: [0, 0, 0], tracking: 0)
+    def text_block(string, x:, y:, width:, font:, size:, line_height:, align: :left, color: [0, 0, 0], tracking: 0, kerning: false)
       validate_text(string)
       x, y = finite(x, "x"), finite(y, "y")
       width, size, line_height = finite(width, "width"), finite(size, "font size"), finite(line_height, "line height")
@@ -75,9 +75,9 @@ module Okab
       raise ArgumentError, "align must be left, center, right, or justify" unless %i[left center right justify].include?(align)
       face = font.is_a?(EmbeddedFont) ? font.font : normalize_font(font)
       tracking = finite(tracking, "tracking")
-      face.wrap_lines(string, size: size, width: width, tracking: tracking).each_with_index do |(line, last), index|
+      face.wrap_lines(string, size: size, width: width, tracking: tracking, kerning: kerning).each_with_index do |(line, last), index|
         gaps = [face.face.glyph_ids(line).length - 1, 0].max
-        line_width = face.measure(line, size: size) + tracking * gaps
+        line_width = face.measure(line, size: size, kerning: kerning) + tracking * gaps
         offset = case align
         when :center then (width - line_width) / 2.0
         when :right then width - line_width
@@ -85,7 +85,7 @@ module Okab
         end
         extra = align == :justify && !last && gaps.positive? ? (width - line_width) / gaps : 0
         text(line, x: x + offset, y: y - index * line_height, font: face, size: size,
-          color: color, tracking: tracking + extra)
+          color: color, tracking: tracking + extra, kerning: kerning)
       end
       self
     end
@@ -190,13 +190,13 @@ module Okab
         case operation[0]
         when :raw then output << operation[1].b << "\n".b
         when :text
-          _, x, y, font, encoded, size, color, tracking, bold, italic = operation
+          _, x, y, font, encoded, size, color, tracking, bold, italic, kerning = operation
           output << "#{color.join(' ')} rg\n"
           if bold
             output << "#{color.join(' ')} RG\n#{PDF::Encoding.number((size * 0.035).round(4))} w\n"
           end
           matrix = italic ? "1 0 0.2 1 #{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} Tm" : "#{PDF::Encoding.number(x)} #{PDF::Encoding.number(y)} Td"
-          output << "BT /#{fonts.fetch(font.object_id)} #{PDF::Encoding.number(size)} Tf #{PDF::Encoding.number(tracking)} Tc #{bold ? 2 : 0} Tr #{matrix} #{PDF::Encoding.hex(encoded)} Tj ET\n".b
+          output << "BT /#{fonts.fetch(font.object_id)} #{PDF::Encoding.number(size)} Tf #{PDF::Encoding.number(tracking)} Tc #{bold ? 2 : 0} Tr #{matrix} #{show_text(font, encoded, kerning)} ET\n".b
         when :image
           _, name, x, y, width, height, orientation = operation
           upright = orientation == 1 ? "" : "#{Image::ORIENTATIONS.fetch(orientation)} cm\n"
@@ -231,6 +231,14 @@ module Okab
         @open_clips = outer_clips
       end
       self
+    end
+
+    def show_text(font, encoded, kerning)
+      parts = kerning ? font.kerned(encoded) : []
+      return "#{PDF::Encoding.hex(encoded)} Tj" if parts.length < 2
+
+      shown = parts.map { |bytes, adjustment| adjustment.zero? ? PDF::Encoding.hex(bytes) : "#{PDF::Encoding.hex(bytes)} #{PDF::Encoding.number(-adjustment)}" }
+      "[#{shown.join(' ')}] TJ"
     end
 
     def validate_text(string)
