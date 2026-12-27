@@ -4,6 +4,17 @@ require "digest"
 
 module Okab
   class Font
+    # Lines can break next to a Han or kana character, but not before closing
+    # punctuation and small kana, after opening punctuation, or inside a dash.
+    WIDE = /[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303F\u30FB\u30FC\uFF01-\uFF03\uFF06-\uFF9F]/
+    NEVER_FIRST = /[\s\p{M}\p{Pe}\p{Pf}!%,.:;?\/"'\u200D\u2010-\u2013\u2025\u2026\u203C\u2047-\u2049\u2030\u2103\u00B0
+      \u3000\u3001\u3002\u3005\u301C\u303B\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308E\u3095\u3096\u309B-\u309E
+      \u30A0\u30A1\u30A3\u30A5\u30A7\u30A9\u30C3\u30E3\u30E5\u30E7\u30EE\u30F5\u30F6\u30FB-\u30FE\u31F0-\u31FF
+      \uFF01\uFF05\uFF0C\uFF0E\uFF1A\uFF1B\uFF1F\uFF61\uFF64\uFF65\uFF67-\uFF70\uFF9E\uFF9F\uFFE0-]/x
+    NEVER_LAST = /[\p{Ps}\p{Pi}"'$\\\u00A3\u00A5\u20AC\u2116\uFF04\uFFE1\uFFE5\uFFE6]/
+    BREAK = /(?<=\s)|(?:(?<=#{WIDE})|(?=#{WIDE}))(?!#{NEVER_FIRST})(?<!#{NEVER_LAST})(?!(?<=[\u2014\u2015])[\u2014\u2015])/
+    private_constant :WIDE, :NEVER_FIRST, :NEVER_LAST, :BREAK
+
     attr_reader :face
 
     def self.load(path) = new(Alhena::Font.open(path))
@@ -64,7 +75,7 @@ module Okab
         lines << line.rstrip
         line, units, glyphs, last = +"", 0, 0, nil
       end
-      paragraph.split(/(?<=\s)/).each do |token|
+      paragraph.split(BREAK).each do |token|
         # Whitespace may hang past the edge; it is stripped from the line.
         word = token.rstrip
         space = token.delete_prefix(word)

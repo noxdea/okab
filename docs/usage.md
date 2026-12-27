@@ -88,9 +88,11 @@ Available alignment values are `:left`, `:center`, `:right`, and `:justify`.
 Justification adjusts character tracking on all but the final line of each
 paragraph. Wrapping and alignment include custom tracking.
 
-Wrapping prefers whitespace and splits oversized tokens at grapheme
-boundaries. It does not hyphenate words, apply Japanese line-breaking rules,
-shape scripts, or paginate. A grapheme wider than the block can overflow it.
+Lines break after whitespace and next to Japanese and Chinese characters, but
+do not start with closing punctuation, small kana, or a prolonged sound mark, or
+end with an opening bracket. A word that is wider than the block is split at
+grapheme boundaries. Wrapping does not hyphenate words, shape scripts, or
+paginate. A grapheme wider than the block can overflow it.
 `text_block` returns the page, without reporting the block's height. To size
 a block before placing it, count the lines `Font#wrap` returns for the same
 text, size, width, and tracking:
