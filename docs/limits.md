@@ -36,9 +36,9 @@ use the [Zaniah bridge](zaniah-vector.md) for recorded glyph runs.
 | Format | Accepted inputs | Notes |
 | --- | --- | --- |
 | PNG | Grayscale, RGB, indexed, grayscale with alpha, or RGBA at any bit depth, interlaced or not | Alpha and transparency are preserved; 16-bit samples are reduced to 8 bits |
-| JPEG | 8-bit grayscale or RGB; baseline, extended-sequential, or progressive | Compressed data is embedded directly |
+| JPEG | 8-bit grayscale, RGB, or CMYK; baseline, extended-sequential, or progressive | Compressed data is embedded directly |
 
-CMYK and unsupported JPEG encodings are rejected. A JPEG with an Exif orientation is placed upright, as
+Unsupported JPEG encodings are rejected. CMYK stays CMYK, without its color profile. A JPEG with an Exif orientation is placed upright, as
 photo viewers show it.
 Each image is limited to 50 million pixels (`width * height`), and a PNG to
 250 MB of decoded samples, so a 16-bit RGBA image can hold about 31 million.

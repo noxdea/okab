@@ -97,8 +97,9 @@ module Okab
     attr_reader alpha: String?
     attr_reader filter: Symbol?
     attr_reader decode_parms: String?
+    attr_reader inverted: bool
     def self.decode: (String bytes, ?format: Symbol) -> Image
-    def initialize: (width: Integer, height: Integer, color_space: Symbol, data: String, ?alpha: String?, ?filter: Symbol?, ?decode_parms: String?, ?orientation: Integer) -> void
+    def initialize: (width: Integer, height: Integer, color_space: Symbol, data: String, ?alpha: String?, ?filter: Symbol?, ?decode_parms: String?, ?orientation: Integer, ?inverted: bool) -> void
   end
 
   class Gradient

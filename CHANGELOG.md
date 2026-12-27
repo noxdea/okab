@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Break lines of Japanese and Chinese text between characters, without starting a line with closing punctuation or small kana
+  or ending it with an opening bracket. A sentence after a Latin word no longer moves to the next line as a whole.
+- Embed CMYK JPEG images, including those that Adobe programs store inverted.
 - Add `kerning: true` to `Page#text`, `Page#text_block`, `Font#measure`, and `Font#wrap` for pair kerning. This needs Alhena 0.3.1.
 
 ## 0.2.1 — 2026-12-24

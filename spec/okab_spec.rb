@@ -131,6 +131,18 @@ RSpec.describe Okab do
       expect(font.wrap("AVAVAVAV", size: 10, width: narrow, kerning: true)).to eq(%w[AVAV AVAV])
     end
 
+    it "breaks Japanese lines between characters by their punctuation rules" do
+      em = font.measure("あ", size: 10)
+      wrap = ->(text, count) { font.wrap(text, size: 10, width: em * count + 0.001) }
+      expect(wrap.call("あいうえおか", 4)).to eq(%w[あいうえ おか])
+      expect(wrap.call("あいうえ、おか", 4)).to eq(%w[あいう え、おか])
+      expect(wrap.call("あいう「えお」か", 4)).to eq(%w[あいう 「えお」 か])
+      expect(wrap.call("あいうデータです", 4)).to eq(%w[あいう データで す])
+      expect(wrap.call("あいう——えお", 4).first(2).join("|")).to start_with("あいう|——")
+      expect(font.wrap("ab あいうえお", size: 10, width: font.measure("ab あいう", size: 10) + 0.001)).to eq(["ab あいう", "えお"])
+      expect(font.wrap("あいabc", size: 10, width: font.measure("あいab", size: 10) + 0.001)).to eq(%w[あい abc])
+    end
+
     it "rejects invalid wrapping dimensions" do
       expect { font.wrap("a", size: 10, width: 0) }.to raise_error(ArgumentError, /width/)
       expect { font.wrap("a", size: 10, width: 10, tracking: Float::NAN) }.to raise_error(ArgumentError, /tracking/)
@@ -245,6 +257,19 @@ RSpec.describe Okab do
     pdf = document.render
     expect(pdf).to include("/Filter /DCTDecode".b)
     expect(pdf).to include(jpeg)
+  end
+
+  it "embeds CMYK JPEG data, inverted if a program left the Adobe marker" do
+    frame = "\xff\xc0\x00\x14\x08\x00\x02\x00\x03\x04".b + "\x01\x11\x00\x02\x11\x00\x03\x11\x00\x04\x11\x00".b
+    adobe = "\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00".b
+    {"".b => false, adobe => true}.each do |marker, inverted|
+      image = Okab::Image.decode("\xff\xd8".b + marker + frame + "\xff\xda\x00\x02\x00\xff\xd9".b)
+      expect([image.width, image.height, image.color_space, image.inverted]).to eq([3, 2, :cmyk, inverted])
+      document = Okab::Document.new
+      document.page(width: 10, height: 10) { |page| page.image(image, x: 0, y: 0, width: 3, height: 2) }
+      expect(document.render).to include("/ColorSpace /DeviceCMYK#{" /Decode [1 0 1 0 1 0 1 0]" if inverted} /BitsPerComponent 8".b)
+    end
+    expect { Okab::Image.new(width: 1, height: 1, color_space: :cmyk, data: "\0" * 4) }.to raise_error(Okab::InvalidDocument, /color space/)
   end
 
   it "places a JPEG upright and reports its displayed size for every Exif orientation" do

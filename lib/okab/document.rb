@@ -154,7 +154,8 @@ module Okab
           "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode")
         filter = image.filter == :dct ? "/Filter /DCTDecode" : "/Filter /FlateDecode"
         data = image.filter == :dct ? image.data : Zlib::Deflate.deflate(image.data)
-        color_space = image.color_space == :gray ? "/DeviceGray" : "/DeviceRGB"
+        color_space = {gray: "/DeviceGray", rgb: "/DeviceRGB", cmyk: "/DeviceCMYK"}.fetch(image.color_space)
+        color_space += " /Decode [1 0 1 0 1 0 1 0]" if image.inverted
         decode = image.decode_parms ? "/DecodeParms << #{image.decode_parms} >>" : ""
         mask = smask ? "/SMask #{smask} 0 R" : ""
         ref = writer.stream(data, "/Type /XObject /Subtype /Image /Width #{image.stored_width} /Height #{image.stored_height} " \

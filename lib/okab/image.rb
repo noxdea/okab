@@ -24,7 +24,8 @@ module Okab
     }.freeze
 
     # width and height are the displayed size; stored_width and stored_height are those of the data.
-    attr_reader :width, :height, :stored_width, :stored_height, :orientation, :color_space, :data, :alpha, :filter, :decode_parms
+    # inverted is true for CMYK data in which 255 means no ink.
+    attr_reader :width, :height, :stored_width, :stored_height, :orientation, :color_space, :data, :alpha, :filter, :decode_parms, :inverted
 
     def self.decode(bytes, format: :auto)
       raise ArgumentError, "image data must be a String" unless bytes.is_a?(String)
@@ -36,10 +37,10 @@ module Okab
       format == :png ? decode_png(bytes) : decode_jpeg(bytes)
     end
 
-    def initialize(width:, height:, color_space:, data:, alpha: nil, filter: nil, decode_parms: nil, orientation: 1)
+    def initialize(width:, height:, color_space:, data:, alpha: nil, filter: nil, decode_parms: nil, orientation: 1, inverted: false)
       raise InvalidDocument, "invalid image dimensions" unless width.is_a?(Integer) && height.is_a?(Integer) &&
         width.positive? && height.positive? && width * height <= MAX_PIXELS
-      raise InvalidDocument, "invalid image color space" unless %i[gray rgb].include?(color_space)
+      raise InvalidDocument, "invalid image color space" unless %i[gray rgb].include?(color_space) || (color_space == :cmyk && filter == :dct)
       raise InvalidDocument, "invalid image orientation" unless ORIENTATIONS.key?(orientation)
       raise InvalidDocument, "invalid image data" unless data.is_a?(String)
       if filter == :dct
@@ -55,6 +56,7 @@ module Okab
       @width, @height = orientation > 4 ? [height, width] : [width, height]
       @color_space = color_space
       @data, @alpha, @filter, @decode_parms = data.b.freeze, alpha&.b&.freeze, filter, decode_parms
+      @inverted = inverted
       freeze
     end
 
@@ -125,7 +127,7 @@ module Okab
 
     def self.decode_jpeg(bytes)
       raise InvalidDocument, "invalid JPEG marker" unless bytes.start_with?("\xff\xd8".b)
-      at, frame, orientation = 2, nil, nil
+      at, frame, orientation, adobe = 2, nil, nil, false
       while at + 4 <= bytes.bytesize
         at += 1 while at < bytes.bytesize && bytes.getbyte(at) != 0xff
         at += 1 while at < bytes.bytesize && bytes.getbyte(at) == 0xff
@@ -137,17 +139,20 @@ module Okab
         # ponytail: support Huffman DCT SOF modes only; lossless/arithmetic JPEG needs another PDF image filter.
         if [0xc0, 0xc1, 0xc2].include?(marker)
           precision, height, width, components = bytes.byteslice(at + 2, 6).unpack("CnnC")
-          raise InvalidDocument, "unsupported JPEG component count" unless [1, 3].include?(components)
+          raise InvalidDocument, "unsupported JPEG component count" unless [1, 3, 4].include?(components)
           raise InvalidDocument, "unsupported JPEG precision" unless precision == 8
           frame = [width, height, components]
         elsif marker == 0xe1
           orientation ||= exif_orientation(bytes.byteslice(at + 2, length - 2))
+        elsif marker == 0xee
+          adobe ||= bytes.byteslice(at + 2, 5) == "Adobe"
         elsif marker == 0xda
           raise InvalidDocument, "JPEG frame header not found" unless frame
           eoi = bytes.rindex("\xff\xd9".b)
           raise InvalidDocument, "JPEG image data is incomplete" unless eoi && eoi >= at + length
           width, height, components = frame
-          return new(width: width, height: height, color_space: components == 1 ? :gray : :rgb,
+          # Programs that write the Adobe marker store CMYK inverted.
+          return new(width: width, height: height, color_space: {1 => :gray, 3 => :rgb, 4 => :cmyk}.fetch(components), inverted: adobe && components == 4,
             data: bytes, filter: :dct, decode_parms: components == 3 ? "/ColorTransform 1" : nil, orientation: orientation || 1)
         end
         at += length
