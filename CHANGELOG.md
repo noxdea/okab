@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 — 2026-12-28
 
 - Break lines of Japanese and Chinese text between characters, without starting a line with closing punctuation or small kana
   or ending it with an opening bracket. A sentence after a Latin word no longer moves to the next line as a whole.
