@@ -19,12 +19,15 @@ module Okab
       page
     end
 
-    def outline(title, page:, level: 0)
+    # top is the height on the page to show at the top of the window, without a change of the zoom.
+    def outline(title, page:, level: 0, top: nil)
       raise ArgumentError, "outline page belongs to another document" unless @pages.include?(page)
       raise ArgumentError, "outline level must be a nonnegative integer" unless level.is_a?(Integer) && level >= 0
       raise ArgumentError, "outline level cannot skip a parent" if level > (@outlines.last&.last || -1) + 1
 
-      @outlines << [String(title).dup.freeze, page, level]
+      raise ArgumentError, "outline top must be a finite number" unless top.nil? || (top.is_a?(Numeric) && top.real? && top.finite?)
+
+      @outlines << [String(title).dup.freeze, page, top, level]
       self
     end
 
@@ -168,11 +171,11 @@ module Okab
       return nil if @outlines.empty?
 
       root = writer.reserve
-      items = @outlines.map { |title, page, _| {ref: writer.reserve, title: title, page: page_refs.fetch(page), count: 0} }
-      top = {ref: root, count: 0}
+      items = @outlines.map { |title, page, top, _| {ref: writer.reserve, title: title, destination: destination(page_refs.fetch(page), top), count: 0} }
+      tree = {ref: root, count: 0}
       open_items = []
-      items.zip(@outlines) do |item, (_, _, level)|
-        parent = item[:parent] = level.zero? ? top : open_items.fetch(level - 1)
+      items.zip(@outlines) do |item, (*, level)|
+        parent = item[:parent] = level.zero? ? tree : open_items.fetch(level - 1)
         parent[:first] ||= item
         if (previous = parent[:last])
           previous[:next] = item
@@ -183,23 +186,27 @@ module Okab
       end
       items.reverse_each { |item| item[:parent][:count] += 1 + item[:count] }
       items.each do |item|
-        values = "/Title #{pdf_text(item[:title])} /Parent #{item[:parent][:ref]} 0 R /Dest [#{item[:page]} 0 R /Fit]"
+        values = "/Title #{pdf_text(item[:title])} /Parent #{item[:parent][:ref]} 0 R #{item[:destination]}"
         values << " /Prev #{item[:previous][:ref]} 0 R" if item[:previous]
         values << " /Next #{item[:next][:ref]} 0 R" if item[:next]
         values << " /First #{item[:first][:ref]} 0 R /Last #{item[:last][:ref]} 0 R /Count #{item[:count]}" if item[:first]
         writer.set(item[:ref], "<< #{values} >>")
       end
-      writer.set(root, "<< /Type /Outlines /First #{top[:first][:ref]} 0 R /Last #{top[:last][:ref]} 0 R /Count #{top[:count]} >>")
+      writer.set(root, "<< /Type /Outlines /First #{tree[:first][:ref]} 0 R /Last #{tree[:last][:ref]} 0 R /Count #{tree[:count]} >>")
       root
     end
 
+    def destination(page_ref, top)
+      "/Dest [#{page_ref} 0 R #{top ? "/XYZ null #{number(top)} null" : "/Fit"}]"
+    end
+
     def annotation_object(writer, annotation, page_refs)
-      x, y, width, height, type, target = annotation
+      x, y, width, height, type, target, top = annotation
       rect = "[#{number(x)} #{number(y)} #{number(x + width)} #{number(y + height)}]"
       action = if type == :uri
         "/A << /S /URI /URI #{pdf_text(target)} >>"
       else
-        "/Dest [#{page_refs.fetch(target)} 0 R /Fit]"
+        destination(page_refs.fetch(target), top)
       end
       writer.add("<< /Type /Annot /Subtype /Link /Rect #{rect} /Border [0 0 0] #{action} >>")
     end

@@ -150,6 +150,14 @@ page.link([48, 484, 100, 18], page: details)
 Provide exactly one of `uri:` or `page:`. URI links accept `http`, `https`,
 and `mailto`. Page links require a page from the same document.
 
+Page links and outlines show the whole page. To go to a place on it and keep the
+reader's zoom, pass the height that should be at the top of the window:
+
+```ruby
+page.link([48, 484, 100, 18], page: details, top: 400)
+document.outline("Summary", page: details, level: 1, top: 400)
+```
+
 ## Write or render a document
 
 `Document#write` writes a binary PDF to a path and returns that path:

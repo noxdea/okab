@@ -21,6 +21,8 @@ RSpec.describe Okab do
       cover.link([0, 0, 10, 10], page: detail)
       document.outline("Cover", page: cover)
       document.outline("Details", page: detail, level: 1)
+      cover.link([0, 0, 10, 10], page: detail, top: 72.5)
+      document.outline("Summary", page: detail, level: 1, top: 0)
       document.render
     end
 
@@ -29,6 +31,7 @@ RSpec.describe Okab do
     expect(pdf).to include("/Type /Pages /Count 2".b)
     expect(pdf).to include("/Subtype /Link".b)
     expect(pdf).to include("/Outlines".b)
+    expect(pdf.scan(%r{/Dest \[\d+ 0 R (.*?)\]}).flatten.tally).to eq("/Fit" => 3, "/XYZ null 72.5 null" => 1, "/XYZ null 0.0 null" => 1)
     expect(pdf).to include("/GS1 gs".b)
     expect(pdf).to include("W n".b)
     expect(pdf).to include(" cm".b)
@@ -58,6 +61,8 @@ RSpec.describe Okab do
     page = Okab::Document.new.page(width: 100, height: 100)
     expect { page.link([0, 0, 10, 10], uri: "javascript:alert(1)") }.to raise_error(ArgumentError, /URI/)
     expect { page.link([0, 0, 10, 10], uri: "https://example.com", page: page) }.to raise_error(ArgumentError)
+    expect { page.link([0, 0, 10, 10], uri: "https://example.com", top: 5) }.to raise_error(ArgumentError, /top/)
+    expect { page.link([0, 0, 10, 10], page: page, top: Float::NAN) }.to raise_error(ArgumentError, /top/)
   end
 
   it "writes PDF decimal numbers without exponent notation" do

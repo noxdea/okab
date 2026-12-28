@@ -165,8 +165,10 @@ module Okab
       self
     end
 
-    def link(bounds, uri: nil, page: nil)
+    # top is the height on the page to show at the top of the window, without a change of the zoom.
+    def link(bounds, uri: nil, page: nil, top: nil)
       raise ArgumentError, "provide either uri or page" if (!!uri == !!page)
+      raise ArgumentError, "top needs a page" if top && !page
       x, y, width, height = normalize_bounds(bounds)
       action = if uri
         parsed = URI.parse(uri.to_s)
@@ -176,7 +178,7 @@ module Okab
         [:uri, uri.to_s.freeze]
       else
         raise ArgumentError, "destination page belongs to another document" unless page.is_a?(Page) && @document.owns_page?(page)
-        [:page, page]
+        [:page, page, (finite(top, "top") if top)]
       end
       @annotations << [x, y, width, height, *action]
       self

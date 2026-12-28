@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `top:` to `Page#link` and `Document#outline` to go to a place on a page and keep the zoom, instead of showing the whole page.
+
 ## 0.2.2 — 2026-12-28
 
 - Break lines of Japanese and Chinese text between characters, without starting a line with closing punctuation or small kana

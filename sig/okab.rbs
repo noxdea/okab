@@ -9,7 +9,7 @@ module Okab
     def initialize: (?title: String?, ?author: String?, ?creator: String?, ?compress: bool) -> void
     def page: (width: Numeric, height: Numeric) { (Page) -> void } -> Page
            | (width: Numeric, height: Numeric) -> Page
-    def outline: (String title, page: Page, ?level: Integer) -> self
+    def outline: (String title, page: Page, ?level: Integer, ?top: Numeric?) -> self
     def owns_page?: (Page page) -> bool
     def render: () -> String
     def write: (String path) -> String
@@ -56,7 +56,7 @@ module Okab
     def transform: (Numeric a, Numeric b, Numeric c, Numeric d, Numeric e, Numeric f) { (Page) -> void } -> self
     def opacity: (Numeric value) { (Page) -> void } -> self
     def image: (String | Image data, x: Numeric, y: Numeric, width: Numeric, height: Numeric, ?format: Symbol) -> self
-    def link: (Array[Numeric] bounds, ?uri: String, ?page: Page) -> self
+    def link: (Array[Numeric] bounds, ?uri: String?, ?page: Page?, ?top: Numeric?) -> self
     def content: (fonts: Hash[Integer, String]) -> String
   end
 
