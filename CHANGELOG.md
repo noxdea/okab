@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Add `top:` to `Page#link` and `Document#outline` to go to a place on a page and keep the zoom, instead of showing the whole page.
+- Write very thin and very wide lines and miter limits without exponent notation, which PDF does not have.
+- Draw `Page#text` and `Page#text_block` with the font that `Font.embed` returned. `Page#text` refused it, and `Page#text_block` embedded a second, subset font.
+- Raise `ArgumentError` for a `mailto:` link without a valid address, instead of an error of the `uri` library.
 
 ## 0.2.2 — 2026-12-28
 

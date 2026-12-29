@@ -84,7 +84,7 @@ module Okab
         else 0
         end
         extra = align == :justify && !last && gaps.positive? ? (width - line_width) / gaps : 0
-        text(line, x: x + offset, y: y - index * line_height, font: face, size: size,
+        text(line, x: x + offset, y: y - index * line_height, font: font, size: size,
           color: color, tracking: tracking + extra, kerning: kerning)
       end
       self
@@ -182,7 +182,7 @@ module Okab
       end
       @annotations << [x, y, width, height, *action]
       self
-    rescue URI::InvalidURIError
+    rescue URI::Error
       raise ArgumentError, "invalid link URI"
     end
 
@@ -257,7 +257,7 @@ module Okab
     def positive(value, label)
       value = finite(value, label)
       raise ArgumentError, "#{label} must be positive" unless value.positive?
-      value
+      PDF::Encoding.number(value)
     end
 
     def rgb(color)

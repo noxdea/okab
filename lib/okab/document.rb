@@ -36,6 +36,8 @@ module Okab
     end
 
     def embed_font(font, subset: true)
+      return font if font.is_a?(EmbeddedFont) && font.document.equal?(self)
+
       font = Font.new(font) if font.is_a?(Alhena::Font)
       raise ArgumentError, "font must be an Okab::Font or Alhena::Font" unless font.is_a?(Font)
 

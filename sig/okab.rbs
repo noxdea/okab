@@ -13,7 +13,7 @@ module Okab
     def owns_page?: (Page page) -> bool
     def render: () -> String
     def write: (String path) -> String
-    def embed_font: (Font | Alhena::Font font, ?subset: bool) -> EmbeddedFont
+    def embed_font: (Font | EmbeddedFont | Alhena::Font font, ?subset: bool) -> EmbeddedFont
     def register_image: (Image image) -> String
     def decode_image: (String bytes, ?format: Symbol) -> Image
     def opacity_name: (Numeric value) -> String
