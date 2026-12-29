@@ -63,6 +63,11 @@ RSpec.describe Okab::Image do
     end
   end
 
+  it "leaves out the alpha of an opaque PNG" do
+    image = ->(alpha) { described_class.decode(png(1, 1, 6, 8, Zlib::Deflate.deflate([0, 9, 8, 7, alpha].pack("C*")))) }
+    expect([254, 255].map { |alpha| image.call(alpha).alpha }).to eq(["\xFE".b, nil])
+  end
+
   it "decodes a PNG without its last chunk" do
     row = Zlib::Deflate.deflate([0, 9, 8, 7].pack("C*"))
     expect(described_class.decode(png(1, 1, 2, 8, row, last: "")).data.bytes).to eq([9, 8, 7])

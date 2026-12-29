@@ -143,10 +143,10 @@ RSpec.describe Okab::Page do
     expect(page.content(fonts: {})).to eq(before)
     expect(before).to eq("q\n0.0 0.0 1.0 1.0 re\nW n\nq\n1.0 0.0 0.0 1.0 2.0 3.0 cm\nq\n0.0 0.0 1.0 1.0 re\nW n\nQ\nQ\nQ\n")
     page.with_clip(Okab::Path.new.rect(0, 0, 5, 5), rule: :evenodd) { page.rect(0, 0, 1, 1).fill(gradient) }
-    page.transform(1, 2, 3, 4, 5, 6) { page.transform(2, 3, 4, 5, 6, 7) { page.rect(0, 0, 1, 1).fill(gradient) } }
+    page.transform(2, 1, 3, 4, 5, 6) { page.transform(2, 3, 4, 5, 6, 7) { page.rect(0, 0, 1, 1).fill(gradient) } }
     expect(page.content(fonts: {})).to include("q\n0.0 0.0 5.0 5.0 re\nW* n\n0.0")
     matrices = document.render.scan(%r{/Matrix \[(.*?)\]}).map { |matrix,| matrix.split.map(&:to_f) }
-    expect(matrices).to eq([[1, 0, 0, 1, 0, 0], [11, 16, 19, 28, 32, 46]])
+    expect(matrices).to eq([[1, 0, 0, 1, 0, 0], [13, 14, 23, 24, 38, 40]])
   end
 
   it "writes links, metadata, and outlines" do

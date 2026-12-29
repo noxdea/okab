@@ -262,6 +262,10 @@ RSpec.describe "Zaniah vector PDF bridge" do
     # An inner corner is as much smaller as the wider of its two sides.
     expect_box(inner, 15, 6, 33, 26, [0, 2, 3, 3])
     expect(border).to end_with("h\n0.0 0.0 1.0 rg\nf*\n")
+    {[1, 2, 3, 5] => [[5, 1, 33, 26], [4, 7, 6, 4]], [5, 3, 2, 1] => [[1, 5, 36, 23], [4, 4, 6, 7]]}.each do |widths, (box, inner_radii)|
+      pdf, page = draw { |scene| scene.quad(0, 0, 40, 30, color: "#0000", radius: 9, border_width: widths, border_color: "#00f") }
+      expect_box(subpaths(content(pdf, page), 60).last, *box, inner_radii)
+    end
 
     pdf, page = draw { |scene| scene.quad(0, 0, 10, 10, color: "#f00", radius: 99) }
     expect_box(subpaths(content(pdf, page), 60).first, 0, 0, 10, 10, [5] * 4)
@@ -301,7 +305,7 @@ RSpec.describe "Zaniah vector PDF bridge" do
   it "draws the curves of a path" do
     height = 60
     pdf, page = draw do |scene|
-      scene.path("M10 12 L30 10 L30 30 Z Q50 5 60 20 Q70 40 40 50 C35 45 20 55 15 40", fill: "#f00", stroke: "#00f", width: 2,
+      scene.path("M10 12 L30 10 L30 30 Z Q50 5 60 20 L64 30 Q70 40 40 50 C35 45 20 55 15 40", fill: "#f00", stroke: "#00f", width: 2,
         fill_rule: :evenodd, stroke_cap: :square, stroke_join: :bevel, stroke_miter: 7)
     end
     operations = content(pdf, page)
@@ -313,9 +317,9 @@ RSpec.describe "Zaniah vector PDF bridge" do
         level.first
       end
     end
-    expected = [[[10, 12], [30, 10], [30, 30]], [[10, 12], *curve.call([10, 12], [50, 5], [60, 20]), *curve.call([60, 20], [70, 40], [40, 50]), *curve.call([40, 50], [35, 45], [20, 55], [15, 40])]]
+    expected = [[[10, 12], [30, 10], [30, 30]], [[10, 12], *curve.call([10, 12], [50, 5], [60, 20]), [64, 30], *curve.call([64, 30], [70, 40], [40, 50]), *curve.call([40, 50], [35, 45], [20, 55], [15, 40])]]
     paths = subpaths(operations, height)
-    expect(paths.map(&:length)).to eq([3, 25] * 2)
+    expect(paths.map(&:length)).to eq([3, 26] * 2)
     paths.zip(expected * 2).each do |points, path|
       points.zip(path).each { |actual, point| expect(Math.hypot(actual[0] - point[0], actual[1] - point[1])).to be < 1e-6 }
     end
@@ -395,17 +399,35 @@ RSpec.describe "Zaniah vector PDF bridge" do
     pdf, page = draw do |scene|
       scene.image(5, 6, 40, 30, image: image, texture: pixels)
       scene.image(5, 6, 40, 30, image: image, texture: pixels, source: area)
-      scene.sprite(5, 6, 40, 30, texture: pixels, color: "#ff000080")
-      scene.sprite(5, 6, 40, 30, texture: coverage, color: "#336699cc")
+      scene.sprite(5, 6, 40, 30, texture: pixels, color: "#80ff0080")
+      scene.sprite(5, 6, 40, 30, texture: coverage, color: "#ffcc99cc")
       scene.sprite(5, 6, 40, 30, texture: coverage, color: "#336699", source: area)
       scene.push_opacity(0.5) { scene.image(5, 6, 40, 30, image: image, texture: pixels) }
     end
     images = pdf.instance_variable_get(:@images).values.map(&:last)
     rgb = data.bytes.each_slice(4).map { |pixel| pixel.first(3) }
     expect(images.map { |value| [value.width, value.height] }).to eq([[4, 3], [3, 2], [4, 3], [4, 3], [3, 2], [4, 3]])
-    expect(images.map { |value| value.data.bytes.each_slice(3).to_a }).to eq([rgb, rgb.values_at(5, 6, 7, 9, 10, 11), rgb.map { |red, _, _| [red, 0, 0] }, [[0x33, 0x66, 0x99]] * 12, [[0x33, 0x66, 0x99]] * 6, rgb])
+    expect(images.map { |value| value.data.bytes.each_slice(3).to_a }).to eq([rgb, rgb.values_at(5, 6, 7, 9, 10, 11), rgb.map { |red, green, _| [(red * 128 / 255.0).round, green, 0] }, [[0xff, 0xcc, 0x99]] * 12, [[0x33, 0x66, 0x99]] * 6, rgb])
     expect(images.map { |value| value.alpha&.bytes }).to eq([nil, nil, [128] * 12, [*0..10, 255].map { |value| (value * 0.8).round }, [5, 6, 7, 9, 10, 255], nil])
     expect(page.operations.select { |operation| operation[0] == :image }.map { |operation| operation[2..5] }.uniq).to eq([[5, 24, 40, 30]])
     expect(content(pdf, page).scan(/ gs$/).length).to eq(1)
+
+    pdf, = draw do |scene|
+      [[-1, 0], [0, -1]].each { |x, y| scene.image(5, 6, 40, 30, image: image, texture: pixels, source: Zaniah::Bounds.new(x, y, 3, 2)) }
+    end
+    expect(pdf.instance_variable_get(:@images).values.map { |_, value| [value.width, value.height] }).to eq([[40, 30]] * 2)
+  end
+
+  it "stretches a gradient over its box and multiplies the opacities" do
+    pdf, page = draw do |scene|
+      scene.push_opacity(0.5) do
+        scene.quad(5, 6, 40, 30, color: Zaniah::Gradient.linear(angle: 90, stops: [[0, "#ff000080"], [1, "#0000ff80"]]))
+        scene.path("M0 0 L9 0 L9 9 Z", stroke: "#0f03", width: 1)
+      end
+    end
+    expect(content(pdf, page)).to include("\n40.0 0.0 0.0 -30.0 5.0 54.0 cm\n")
+    output = pdf.render
+    expect(output[%r{/Coords \[(.*?)\]}, 1].split.map(&:to_f)).to match([0.5, 0, 0.5, 1].map { |value| be_within(1e-6).of(value) })
+    expect(output.scan(%r{/CA (\S+)}).flatten.map(&:to_f)).to match([128 / 510.0, 0.1].map { |value| be_within(1e-6).of(value) })
   end
 end
